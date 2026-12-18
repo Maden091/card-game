@@ -1,185 +1,164 @@
 /**
- * Ember Duel v4 — Offline WebAudio synthesizer for tactile tabletop feedback.
- * 100% mute-safe, zero external assets.
+ * Ember Duel — Offline WebAudio tabletop foley & musical chime synth.
+ * Pure procedural synthesis; safe when muted or without AudioContext.
  */
 
-export class HearthSynth {
-  #ctx = null;
-  #muted = false;
-
-  get isMuted() {
-    return this.#muted;
+export class AudioRig {
+  constructor() {
+    this._ctx = null;
+    this._muted = false;
   }
 
-  flipMute() {
-    this.#muted = !this.#muted;
-    return this.#muted;
+  get muted() {
+    return this._muted;
   }
 
-  #readyContext() {
-    if (this.#muted || typeof window === 'undefined') return null;
-    if (!this.#ctx) {
-      const Ctor = window.AudioContext || window.webkitAudioContext;
-      if (Ctor) this.#ctx = new Ctor();
+  toggle() {
+    this._muted = !this._muted;
+    return this._muted;
+  }
+
+  _context() {
+    if (this._muted || typeof window === 'undefined') return null;
+    if (!this._ctx) {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtor) this._ctx = new AudioCtor();
     }
-    if (this.#ctx && this.#ctx.state === 'suspended') {
-      this.#ctx.resume().catch(() => {});
+    if (this._ctx && this._ctx.state === 'suspended') {
+      this._ctx.resume().catch(() => {});
     }
-    return this.#ctx;
+    return this._ctx;
   }
 
-  #voice(hz, { glideTo = null, wave = 'triangle', len = 0.12, vol = 0.11, offset = 0 } = {}) {
-    const ctx = this.#readyContext();
+  _tone(startHz, endHz, duration, gainPeak, type = 'triangle', delay = 0) {
+    const ctx = this._context();
     if (!ctx) return;
-    const t0 = ctx.currentTime + offset;
+    const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
-    const env = ctx.createGain();
-    osc.type = wave;
-    osc.frequency.setValueAtTime(hz, t0);
-    if (glideTo !== null) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(24, glideTo), t0 + len);
+    const amp = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startHz, now);
+    if (endHz && endHz !== startHz) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(28, endHz), now + duration);
     }
-    env.gain.setValueAtTime(0.0001, t0);
-    env.gain.linearRampToValueAtTime(vol, t0 + 0.012);
-    env.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
-    osc.connect(env);
-    env.connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + len + 0.02);
+    amp.gain.setValueAtTime(0.0001, now);
+    amp.gain.linearRampToValueAtTime(gainPeak, now + 0.01);
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
   }
 
-  #sparkNoise({ len = 0.09, vol = 0.06, highpass = 1200, offset = 0 } = {}) {
-    const ctx = this.#readyContext();
+  _crackle(duration = 0.08, gainPeak = 0.05, cutoff = 1400, delay = 0) {
+    const ctx = this._context();
     if (!ctx) return;
-    const sampleRate = ctx.sampleRate;
-    const frames = Math.max(1, Math.floor(sampleRate * len));
-    const buffer = ctx.createBuffer(1, frames, sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < frames; i += 1) {
-      const decay = 1 - i / frames;
-      data[i] = (Math.random() * 2 - 1) * decay * decay;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      const falloff = 1 - i / len;
+      ch[i] = (Math.random() * 2 - 1) * falloff * falloff;
     }
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = highpass;
-    const env = ctx.createGain();
-    const t0 = ctx.currentTime + offset;
-    env.gain.setValueAtTime(vol, t0);
-    env.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
-    src.connect(filter);
-    filter.connect(env);
-    env.connect(ctx.destination);
-    src.start(t0);
-    src.stop(t0 + len + 0.01);
+    src.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = cutoff;
+    const amp = ctx.createGain();
+    const now = ctx.currentTime + delay;
+    amp.gain.setValueAtTime(gainPeak, now);
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    src.connect(hp);
+    hp.connect(amp);
+    amp.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + duration + 0.015);
   }
 
-  #arpeggio(notes, stepSec, opts = {}) {
-    notes.forEach((hz, idx) => {
-      this.#voice(hz, {
-        ...opts,
-        offset: (opts.offset || 0) + idx * stepSec,
-        len: (opts.len || 0.18) + idx * 0.025,
-      });
+  _sequence(freqs, gap, duration, peak, type = 'triangle', leadDelay = 0) {
+    freqs.forEach((hz, idx) => {
+      this._tone(hz, hz * 1.008, duration + idx * 0.02, peak, type, leadDelay + idx * gap);
     });
   }
 
-  hoverTick() {
-    this.#voice(640, { glideTo: 720, wave: 'sine', len: 0.032, vol: 0.03 });
+  playHover() {
+    this._tone(660, 740, 0.03, 0.028, 'sine');
   }
 
-  cardSnap() {
-    this.#voice(265, { glideTo: 450, len: 0.085, vol: 0.105 });
-    this.#voice(142, { glideTo: 82, wave: 'sine', len: 0.11, vol: 0.135, offset: 0.02 });
-    this.#sparkNoise({ len: 0.05, vol: 0.045, highpass: 1800 });
+  playSelect() {
+    this._tone(520, 650, 0.045, 0.06, 'sine');
   }
 
-  castWhoosh() {
-    this.#voice(355, { glideTo: 760, wave: 'sine', len: 0.16, vol: 0.095 });
-    this.#voice(530, { glideTo: 1040, len: 0.15, vol: 0.075, offset: 0.038 });
-    this.#sparkNoise({ len: 0.11, vol: 0.05, highpass: 1400, offset: 0.02 });
+  playCardSlam() {
+    this._tone(270, 460, 0.08, 0.1, 'triangle');
+    this._tone(136, 78, 0.11, 0.13, 'sine', 0.018);
+    this._crackle(0.055, 0.045, 1900);
   }
 
-  tapClick() {
-    this.#voice(540, { glideTo: 660, wave: 'sine', len: 0.048, vol: 0.065 });
+  playSpellCast() {
+    this._tone(340, 780, 0.15, 0.09, 'sine');
+    this._tone(510, 1020, 0.14, 0.07, 'triangle', 0.035);
+    this._crackle(0.1, 0.05, 1500, 0.02);
   }
 
-  chainChime(level = 1) {
-    const scales = {
+  playChain(tier = 1) {
+    const chords = {
       1: [523.25, 659.25, 783.99],
       2: [587.33, 739.99, 880.0, 1174.66],
       3: [659.25, 830.61, 987.77, 1318.51, 1567.98],
     };
-    this.#arpeggio(scales[level] || scales[1], 0.048, {
-      len: 0.17,
-      vol: 0.095 + Math.min(0.05, level * 0.015),
-    });
-    if (level >= 3) {
-      this.#sparkNoise({ len: 0.16, vol: 0.075, highpass: 900, offset: 0.1 });
-      this.#voice(196, { glideTo: 98, wave: 'sawtooth', len: 0.24, vol: 0.09, offset: 0.08 });
+    const notes = chords[tier] || chords[1];
+    this._sequence(notes, 0.046, 0.16, 0.095 + Math.min(0.045, tier * 0.014), 'triangle');
+    if (tier >= 3) {
+      this._tone(190, 92, 0.24, 0.095, 'sawtooth', 0.08);
+      this._crackle(0.16, 0.075, 950, 0.1);
     }
   }
 
-  hearthShiftCue() {
-    this.#arpeggio([293.66, 440.0, 587.33, 739.99], 0.055, {
-      wave: 'triangle',
-      len: 0.22,
-      vol: 0.095,
-    });
-    this.#sparkNoise({ len: 0.14, vol: 0.055, highpass: 1600, offset: 0.04 });
+  playShift() {
+    this._sequence([293.66, 440.0, 587.33, 739.99], 0.052, 0.2, 0.09, 'triangle');
+    this._crackle(0.13, 0.055, 1700, 0.04);
   }
 
-  furyFanfare() {
-    [220.0, 329.63, 440.0, 659.25].forEach((hz, idx) => {
-      this.#voice(hz, {
-        glideTo: hz * 1.06,
-        wave: idx === 0 ? 'sawtooth' : 'triangle',
-        len: 0.25,
-        vol: idx === 0 ? 0.085 : 0.11,
-        offset: idx * 0.058,
-      });
+  playFury() {
+    const ladder = [220.0, 329.63, 440.0, 659.25];
+    ladder.forEach((hz, i) => {
+      this._tone(hz, hz * 1.05, 0.24, i === 0 ? 0.085 : 0.105, i === 0 ? 'sawtooth' : 'triangle', i * 0.055);
     });
-    this.#sparkNoise({ len: 0.15, vol: 0.065, highpass: 1100, offset: 0.06 });
+    this._crackle(0.14, 0.06, 1150, 0.05);
   }
 
-  clashSwing() {
-    this.#voice(280, { glideTo: 102, wave: 'sawtooth', len: 0.125, vol: 0.085 });
+  playSwing() {
+    this._tone(290, 98, 0.12, 0.082, 'sawtooth');
   }
 
-  impactThud(big = false) {
-    this.#voice(big ? 150 : 215, {
-      glideTo: big ? 40 : 76,
-      len: big ? 0.25 : 0.14,
-      vol: big ? 0.2 : 0.125,
-    });
-    if (big) {
-      this.#voice(88, { glideTo: 34, wave: 'sine', len: 0.26, vol: 0.175, offset: 0.02 });
-      this.#sparkNoise({ len: 0.12, vol: 0.08, highpass: 700 });
+  playHit(heavy = false) {
+    this._tone(heavy ? 148 : 210, heavy ? 38 : 74, heavy ? 0.24 : 0.135, heavy ? 0.19 : 0.12, 'triangle');
+    if (heavy) {
+      this._tone(86, 32, 0.25, 0.17, 'sine', 0.018);
+      this._crackle(0.12, 0.075, 720);
     }
   }
 
-  mendChord() {
-    this.#arpeggio([392.0, 493.88, 587.33], 0.06, { wave: 'sine', len: 0.15, vol: 0.085 });
+  playHeal() {
+    this._sequence([392.0, 493.88, 587.33], 0.058, 0.14, 0.082, 'sine');
   }
 
-  turnBell() {
-    this.#voice(330, { glideTo: 262, len: 0.13, vol: 0.088 });
+  playTurnBell() {
+    this._tone(336, 258, 0.125, 0.085, 'triangle');
   }
 
-  tauntPip() {
-    this.#voice(420, { glideTo: 495, wave: 'triangle', len: 0.065, vol: 0.045 });
+  playTaunt() {
+    this._tone(430, 505, 0.06, 0.042, 'triangle');
   }
 
-  victoryTheme() {
-    this.#arpeggio([392.0, 493.88, 587.33, 783.99, 987.77, 1174.66], 0.075, {
-      len: 0.24,
-      vol: 0.11,
-    });
-    this.#sparkNoise({ len: 0.18, vol: 0.06, highpass: 1900, offset: 0.18 });
+  playVictory() {
+    this._sequence([392.0, 493.88, 587.33, 783.99, 987.77, 1174.66], 0.072, 0.22, 0.105, 'triangle');
+    this._crackle(0.18, 0.058, 1950, 0.18);
   }
 
-  defeatTheme() {
-    this.#arpeggio([349.23, 311.13, 261.63, 220.0], 0.11, { len: 0.24, vol: 0.1 });
+  playDefeat() {
+    this._sequence([349.23, 311.13, 261.63, 220.0], 0.105, 0.22, 0.095, 'triangle');
   }
 }

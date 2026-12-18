@@ -1,1273 +1,1112 @@
 /**
- * Ember Duel v4 — Interactive tabletop renderer, 5-second moving title hook,
- * tactile juice (hand bob, parallax felt, slam pop, directional shake, expressive floaters,
- * victory ember confetti), Hearth Shift weather UI, and live Vesper reactions.
+ * Ember Duel — Class-based tabletop UI controller, particle & floater VFX,
+ * pointer parallax, 5-second animated title hook, Hearth Shift HUD, and input router.
  */
 
 import {
-  CARD_LOOKUP,
-  ELEMENTS,
-  buildMedallionSvg,
-  buildVesperPortrait,
-  renderCardIllustration,
-  renderElementCrest,
-  renderGem,
-  renderGlyph,
+  CARD_INDEX,
+  SUIT_THEME,
+  cardPictureSvg,
+  duelistMedallionSvg,
+  rarityIconSvg,
+  suitIconSvg,
+  uiGlyphSvg,
+  vesperPortraitSvg,
 } from './cards.js';
-import { RULES, beginDuel } from './engine.js';
-import { HearthSynth } from './audio.js';
+import { CONFIG, startDuelSession } from './engine.js';
+import { AudioRig } from './audio.js';
 
-const sound = new HearthSynth();
+const $ = (id) => document.getElementById(id);
 
-const ui = {
-  screen: 'title', // 'title' | 'playing' | 'ended'
-  match: beginDuel(),
-  selectedHandId: null,
-  selectedAttackerId: null,
-  aiRunning: false,
-  rulesOpen: false,
-  justEnteredIds: new Set(),
-  hitIds: new Set(),
-  buffedIds: new Set(),
-  lungingId: null,
-  lastTaunt: '',
-  lastMood: '',
-  confettiBuilt: false,
-  bannerTimer: null,
-  timers: [],
-};
-
-const els = {};
-
-function cacheElements() {
-  els.table = document.getElementById('table-root');
-  els.ambientEmbers = document.getElementById('ambient-embers');
-  els.titleOverlay = document.getElementById('title-overlay');
-  els.titleEmbers = document.getElementById('title-embers');
-  els.titleHeroEmbers = document.getElementById('title-hero-embers');
-  els.titleVesperArt = document.getElementById('title-vesper-art');
-  els.titleCardFan = document.getElementById('title-card-fan');
-  els.endOverlay = document.getElementById('end-overlay');
-  els.confettiLayer = document.getElementById('confetti-layer');
-  els.endVesperArt = document.getElementById('end-vesper-art');
-  els.endVesperQuote = document.getElementById('end-vesper-quote');
-  els.rulesModal = document.getElementById('rules-modal');
-
-  els.aiLife = document.getElementById('ai-life');
-  els.aiLifeBar = document.getElementById('ai-life-bar');
-  els.aiPortrait = document.getElementById('ai-portrait');
-  els.aiMedallion = document.getElementById('ai-medallion');
-  els.aiEmbers = document.getElementById('ai-embers');
-  els.aiDeckCount = document.getElementById('ai-deck-count');
-  els.aiFuryBadge = document.getElementById('ai-fury-badge');
-  els.aiChainChip = document.getElementById('ai-chain-chip');
-  els.vesperBubble = document.getElementById('vesper-bubble');
-  els.vesperTauntText = document.getElementById('vesper-taunt-text');
-  els.aiHand = document.getElementById('ai-hand');
-  els.aiHandCount = document.getElementById('ai-hand-count');
-  els.aiBoard = document.getElementById('ai-board');
-
-  els.playerLife = document.getElementById('player-life');
-  els.playerLifeBar = document.getElementById('player-life-bar');
-  els.playerPortrait = document.getElementById('player-portrait');
-  els.playerMedallion = document.getElementById('player-medallion');
-  els.playerEmbers = document.getElementById('player-embers');
-  els.playerEmberText = document.getElementById('player-ember-text');
-  els.playerFuryBadge = document.getElementById('player-fury-badge');
-  els.playerKindle = document.getElementById('player-kindle');
-  els.kindleGauge = document.getElementById('kindle-gauge');
-  els.chainNodes = [
-    document.getElementById('chain-node-1'),
-    document.getElementById('chain-node-2'),
-    document.getElementById('chain-node-3'),
-  ];
-  els.boardSuitsRow = document.getElementById('board-suits-row');
-  els.playerDeckCount = document.getElementById('player-deck-count');
-  els.playerHand = document.getElementById('player-hand');
-  els.playerBoard = document.getElementById('player-board');
-
-  els.turnBadge = document.getElementById('turn-badge');
-  els.statusLine = document.getElementById('status-line');
-  els.shiftPill = document.getElementById('shift-pill');
-  els.shiftPillIcon = document.getElementById('shift-pill-icon');
-  els.shiftPillText = document.getElementById('shift-pill-text');
-  els.hintRibbon = document.getElementById('hint-ribbon');
-  els.hintSteps = [
-    document.getElementById('hint-step-1'),
-    document.getElementById('hint-step-2'),
-    document.getElementById('hint-step-3'),
-  ];
-  els.targetPrompt = document.getElementById('target-prompt');
-  els.arenaChainPill = document.getElementById('arena-chain-pill');
-  els.arenaChainText = document.getElementById('arena-chain-text');
-  els.endTurnBtn = document.getElementById('end-turn-btn');
-  els.muteBtn = document.getElementById('mute-btn');
-  els.rulesBtn = document.getElementById('rules-btn');
-  els.newGameBtn = document.getElementById('new-game-btn');
-  els.playBtn = document.getElementById('play-btn');
-  els.rematchBtn = document.getElementById('rematch-btn');
-  els.closeRulesBtn = document.getElementById('close-rules-btn');
-
-  els.eventBanner = document.getElementById('event-banner');
-  els.eventBannerKicker = document.getElementById('event-banner-kicker');
-  els.eventBannerTitle = document.getElementById('event-banner-title');
-  els.vfxLayer = document.getElementById('vfx-layer');
-  els.floaterLayer = document.getElementById('floater-layer');
-
-  els.endKicker = document.getElementById('end-kicker');
-  els.endTitle = document.getElementById('end-title');
-  els.endSubtitle = document.getElementById('end-subtitle');
-  els.endStats = document.getElementById('end-stats');
+function suitVars(suitKey) {
+  const t = SUIT_THEME[suitKey] || SUIT_THEME.flame;
+  return `--c-ink:${t.ink};--c-deep:${t.deep};--c-wash:${t.wash};--c-stock:${t.stock};--c-border:${t.border}`;
 }
 
-function schedule(fn, ms) {
-  const id = window.setTimeout(() => {
-    ui.timers = ui.timers.filter((t) => t !== id);
-    fn();
-  }, ms);
-  ui.timers.push(id);
-  return id;
-}
+class EmberDuelController {
+  constructor() {
+    this.audio = new AudioRig();
+    this.session = startDuelSession();
+    this.view = 'title'; // 'title' | 'play' | 'end'
+    this.rulesOpen = false;
+    this.aiBusy = false;
 
-function clearScheduled() {
-  for (const id of ui.timers) window.clearTimeout(id);
-  ui.timers = [];
-  if (ui.bannerTimer) {
-    window.clearTimeout(ui.bannerTimer);
-    ui.bannerTimer = null;
+    this.pickedHandUid = null;
+    this.pickedUnitUid = null;
+    this.enteringUids = new Set();
+    this.hurtUids = new Set();
+    this.buffUids = new Set();
+    this.lungingUid = null;
+
+    this.prevQuip = '';
+    this.prevMood = '';
+    this.confettiReady = false;
+    this.bannerClock = null;
+    this.clocks = [];
+
+    this.dom = this._bindDom();
+    this._setupStageParticles();
+    this._setupParallax();
+    this._renderTitleStage();
+    this._attachListeners();
+    this.dom.playerAvatar.innerHTML = duelistMedallionSvg('player');
+    this.dom.rivalAvatar.innerHTML = duelistMedallionSvg('rival', 'calm');
+    this.paint();
   }
-}
 
-function clearSelection() {
-  ui.selectedHandId = null;
-  ui.selectedAttackerId = null;
-}
+  _bindDom() {
+    return {
+      stage: $('duel-stage'),
+      stageEmbers: $('stage-embers'),
+      titleScreen: $('screen-title'),
+      titleSparks: $('title-sparks'),
+      alcoveSparks: $('alcove-sparks'),
+      titlePortrait: $('title-portrait'),
+      heroCardStage: $('hero-card-stage'),
+      endScreen: $('screen-end'),
+      confettiBin: $('confetti-bin'),
+      endPortrait: $('end-portrait'),
+      endQuote: $('end-quote'),
+      endKicker: $('end-kicker'),
+      endHeading: $('end-heading'),
+      endLead: $('end-lead'),
+      endMetrics: $('end-metrics'),
+      rulesScreen: $('screen-rules'),
 
-function elementStyleVars(elementKey) {
-  const s = ELEMENTS[elementKey] || ELEMENTS.flame;
-  return `--suit-ink:${s.ink};--suit-deep:${s.dark};--suit-tint:${s.wash};--suit-frame-bg:${s.paper};--suit-border:${s.rim}`;
-}
+      rivalPlate: $('rival-plate'),
+      rivalAvatar: $('rival-avatar'),
+      rivalHp: $('rival-hp'),
+      rivalHpBar: $('rival-hp-bar'),
+      rivalEmbers: $('rival-embers'),
+      rivalDeck: $('rival-deck'),
+      rivalFury: $('rival-fury'),
+      rivalChain: $('rival-chain'),
+      speechBox: $('speech-box'),
+      speechCopy: $('speech-copy'),
+      rivalHand: $('rival-hand'),
+      rivalHandLabel: $('rival-hand-label'),
+      rivalLane: $('rival-lane'),
 
-function initAmbientEmbers() {
-  if (els.ambientEmbers) {
-    const motes = [];
+      playerPlate: $('player-plate'),
+      playerAvatar: $('player-avatar'),
+      playerHp: $('player-hp'),
+      playerHpBar: $('player-hp-bar'),
+      playerDeck: $('player-deck'),
+      playerFury: $('player-fury'),
+      playerSuits: $('player-suits'),
+      playerEmbers: $('player-embers'),
+      playerEmberNum: $('player-ember-num'),
+      chainMeter: $('chain-meter'),
+      chainHint: $('chain-hint'),
+      tiers: [$('tier-1'), $('tier-2'), $('tier-3')],
+      playerLane: $('player-lane'),
+      playerHand: $('player-hand'),
+
+      turnPill: $('turn-pill'),
+      guideStrip: $('guide-strip'),
+      steps: [$('step-1'), $('step-2'), $('step-3')],
+      aimBanner: $('aim-banner'),
+      weatherPill: $('weather-pill'),
+      weatherIcon: $('weather-icon'),
+      weatherLabel: $('weather-label'),
+      feedLine: $('feed-line'),
+      activeChain: $('active-chain'),
+      activeChainLabel: $('active-chain-label'),
+
+      btnEndTurn: $('btn-end-turn'),
+      btnMute: $('btn-mute'),
+      btnRules: $('btn-rules'),
+      btnReset: $('btn-reset'),
+      btnPlay: $('btn-play'),
+      btnRematch: $('btn-rematch'),
+      btnCloseRules: $('btn-close-rules'),
+
+      clashBanner: $('clash-banner'),
+      clashKicker: $('clash-kicker'),
+      clashTitle: $('clash-title'),
+      fxLayer: $('fx-layer'),
+      popLayer: $('pop-layer'),
+    };
+  }
+
+  _later(fn, ms) {
+    const id = window.setTimeout(() => {
+      this.clocks = this.clocks.filter((c) => c !== id);
+      fn();
+    }, ms);
+    this.clocks.push(id);
+    return id;
+  }
+
+  _clearClocks() {
+    for (const id of this.clocks) window.clearTimeout(id);
+    this.clocks = [];
+    if (this.bannerClock) {
+      window.clearTimeout(this.bannerClock);
+      this.bannerClock = null;
+    }
+  }
+
+  _dropSelection() {
+    this.pickedHandUid = null;
+    this.pickedUnitUid = null;
+  }
+
+  _setupStageParticles() {
+    const feltDots = [];
     for (let i = 0; i < 20; i += 1) {
-      const left = (i * 5.2 + 3) % 96;
-      const size = 3 + (i % 4) * 1.35;
-      const dur = 5.6 + (i % 5) * 1.25;
-      const delay = -(i * 0.72);
-      const drift = (i % 2 === 0 ? 1 : -1) * (16 + (i % 4) * 10);
-      motes.push(
-        `<span class="ambient-mote" style="left:${left.toFixed(1)}%;--mote-size:${size.toFixed(1)}px;--mote-dur:${dur.toFixed(1)}s;--mote-delay:${delay.toFixed(1)}s;--mote-drift:${drift}px"></span>`
-      );
+      const left = ((i * 5.2 + 3) % 96).toFixed(1);
+      const sz = (3 + (i % 4) * 1.35).toFixed(1);
+      const dur = (5.6 + (i % 5) * 1.25).toFixed(1);
+      const del = (-(i * 0.72)).toFixed(1);
+      const dx = (i % 2 === 0 ? 1 : -1) * (16 + (i % 4) * 10);
+      feltDots.push(`<span class="ember-dot" style="left:${left}%;--sz:${sz}px;--dur:${dur}s;--del:${del}s;--dx:${dx}px"></span>`);
     }
-    els.ambientEmbers.innerHTML = motes.join('');
-  }
+    this.dom.stageEmbers.innerHTML = feltDots.join('');
 
-  if (els.titleEmbers) {
-    const embers = [];
+    const titleDots = [];
     for (let i = 0; i < 34; i += 1) {
-      const left = (i * 2.95 + 1.5) % 97;
-      const size = 5 + (i % 4) * 2.2;
-      const dur = 4.0 + (i % 5) * 0.85;
-      const delay = -(i * 0.34);
-      const drift = (i % 2 === 0 ? 1 : -1) * (24 + (i % 4) * 14);
-      embers.push(
-        `<span class="title-ember-mote" style="left:${left.toFixed(1)}%;--te-size:${size.toFixed(1)}px;--te-dur:${dur.toFixed(1)}s;--te-delay:${delay.toFixed(1)}s;--te-drift:${drift}px"></span>`
-      );
+      const left = ((i * 2.95 + 1.5) % 97).toFixed(1);
+      const sz = (5 + (i % 4) * 2.2).toFixed(1);
+      const dur = (4.0 + (i % 5) * 0.85).toFixed(1);
+      const del = (-(i * 0.34)).toFixed(2);
+      const dx = (i % 2 === 0 ? 1 : -1) * (24 + (i % 4) * 14);
+      titleDots.push(`<span class="bg-ember" style="left:${left}%;--sz:${sz}px;--dur:${dur}s;--del:${del}s;--dx:${dx}px"></span>`);
     }
-    els.titleEmbers.innerHTML = embers.join('');
-  }
+    this.dom.titleSparks.innerHTML = titleDots.join('');
 
-  if (els.titleHeroEmbers) {
-    const dots = [];
+    const alcoveDots = [];
     for (let i = 0; i < 12; i += 1) {
-      const left = 8 + ((i * 7.8) % 84);
-      const size = 3.5 + (i % 3) * 1.4;
-      const dur = 3.4 + (i % 4) * 0.7;
-      const delay = -(i * 0.35);
-      const drift = (i % 2 === 0 ? 1 : -1) * (10 + (i % 3) * 7);
-      dots.push(
-        `<span class="hero-ember-dot" style="left:${left.toFixed(1)}%;--he-size:${size.toFixed(1)}px;--he-dur:${dur.toFixed(1)}s;--he-delay:${delay.toFixed(1)}s;--he-drift:${drift}px"></span>`
-      );
+      const left = (8 + ((i * 7.8) % 84)).toFixed(1);
+      const sz = (3.5 + (i % 3) * 1.4).toFixed(1);
+      const dur = (3.4 + (i % 4) * 0.7).toFixed(1);
+      const del = (-(i * 0.35)).toFixed(2);
+      const dx = (i % 2 === 0 ? 1 : -1) * (10 + (i % 3) * 7);
+      alcoveDots.push(`<span class="alcove-dot" style="left:${left}%;--sz:${sz}px;--dur:${dur}s;--del:${del}s;--dx:${dx}px"></span>`);
     }
-    els.titleHeroEmbers.innerHTML = dots.join('');
+    this.dom.alcoveSparks.innerHTML = alcoveDots.join('');
   }
-}
 
-function initParallax() {
-  if (!els.table) return;
-  window.addEventListener(
-    'pointermove',
-    (e) => {
-      const nx = e.clientX / Math.max(1, window.innerWidth) - 0.5;
-      const ny = e.clientY / Math.max(1, window.innerHeight) - 0.5;
-      els.table.style.setProperty('--px', `${(-nx * 14).toFixed(1)}px`);
-      els.table.style.setProperty('--py', `${(-ny * 10).toFixed(1)}px`);
-    },
-    { passive: true }
-  );
-}
-
-function renderTitleShowcase() {
-  if (els.titleVesperArt) {
-    els.titleVesperArt.innerHTML = buildVesperPortrait('cover');
+  _setupParallax() {
+    window.addEventListener(
+      'pointermove',
+      (ev) => {
+        const nx = ev.clientX / Math.max(1, window.innerWidth) - 0.5;
+        const ny = ev.clientY / Math.max(1, window.innerHeight) - 0.5;
+        this.dom.stage.style.setProperty('--shift-x', `${(-nx * 14).toFixed(1)}px`);
+        this.dom.stage.style.setProperty('--shift-y', `${(-ny * 10).toFixed(1)}px`);
+      },
+      { passive: true }
+    );
   }
-  if (!els.titleCardFan) return;
-  const picks = [
-    { card: CARD_LOOKUP['ember-drake'], rot: -5.5, y: 4, delay: 0, sway: -1.6, center: false },
-    { card: CARD_LOOKUP['cinder-owl'], rot: 0, y: -6, delay: 0.45, sway: 1.8, center: true },
-    { card: CARD_LOOKUP['thorn-warden'], rot: 5.5, y: 4, delay: 0.9, sway: 1.6, center: false },
-  ].filter((item) => item.card);
 
-  const stageSparks = [
-    [10, 18, 0],
-    [28, 82, 0.7],
-    [72, 14, 1.2],
-    [90, 78, 0.4],
-    [50, 90, 1.5],
-  ]
-    .map(
-      ([left, top, delay]) =>
-        `<span class="showcase-spark" style="left:${left}%;top:${top}%;animation-delay:${delay}s"></span>`
-    )
-    .join('');
+  _renderTitleStage() {
+    this.dom.titlePortrait.innerHTML = vesperPortraitSvg('title');
+    const showcase = [
+      { card: CARD_INDEX['ember-drake'], rot: -5.5, dy: 4, del: 0, sway: -1.6, mid: false },
+      { card: CARD_INDEX['cinder-owl'], rot: 0, dy: -6, del: 0.45, sway: 1.8, mid: true },
+      { card: CARD_INDEX['thorn-warden'], rot: 5.5, dy: 4, del: 0.9, sway: 1.6, mid: false },
+    ].filter((row) => row.card);
 
-  els.titleCardFan.innerHTML =
-    stageSparks +
-    picks
-      .map(
-        ({ card, rot, y, delay, sway, center }) => `
-      <div class="showcase-card rarity-${card.tier} ${center ? 'is-center' : ''}" style="${elementStyleVars(card.element)};--sc-rot:${rot}deg;--sc-y:${y}px;--sc-delay:${delay}s;--sc-sway:${sway}deg">
-        <div class="card-top-bar">
-          <span class="card-title">${card.name}</span>
-          <span class="card-suit-badge">${renderElementCrest(card.element, 12)}</span>
-        </div>
-        <div class="art-frame board-art-wrap">${renderCardIllustration(card)}</div>
-        <div class="rarity-divider"><span class="rarity-gem-holder">${renderGem(card.tier)}</span></div>
-        <div class="card-stats">
-          <span class="stat-pill stat-atk">${renderGlyph('blade', 11)}<span>${card.power}</span></span>
-          <span class="stat-pill stat-hp">${renderGlyph('vital', 11)}<span>${card.health}</span></span>
-        </div>
-      </div>
-    `
-      )
+    const glints = [
+      [10, 18, 0],
+      [28, 82, 0.7],
+      [72, 14, 1.2],
+      [90, 78, 0.4],
+      [50, 90, 1.5],
+    ]
+      .map(([x, y, d]) => `<span class="stage-glint" style="left:${x}%;top:${y}%;animation-delay:${d}s"></span>`)
       .join('');
-}
 
-function renderVictoryConfetti(active) {
-  if (!els.confettiLayer) return;
-  if (!active) {
-    els.confettiLayer.innerHTML = '';
-    ui.confettiBuilt = false;
-    return;
+    this.dom.heroCardStage.innerHTML =
+      glints +
+      showcase
+        .map(
+          ({ card, rot, dy, del, sway, mid }) => `
+        <div class="demo-card ${mid ? 'is-mid' : ''}" style="${suitVars(card.suit)};--rot:${rot}deg;--dy:${dy}px;--del:${del}s;--sway:${sway}deg">
+          <div class="c-header">
+            <span class="c-name">${card.name}</span>
+            <span class="c-suit">${suitIconSvg(card.suit, 12)}</span>
+          </div>
+          <div class="c-art">${cardPictureSvg(card)}</div>
+          <div class="c-gem-row"><span class="c-gem">${rarityIconSvg(card.rarity)}</span></div>
+          <div class="c-stats">
+            <span class="stat-box stat-atk">${uiGlyphSvg('sword', 11)}<span>${card.atk}</span></span>
+            <span class="stat-box stat-hp">${uiGlyphSvg('heart', 11)}<span>${card.hp}</span></span>
+          </div>
+        </div>
+      `
+        )
+        .join('');
   }
-  if (ui.confettiBuilt) return;
-  ui.confettiBuilt = true;
-  const palette = ['#ffd666', '#f26d2b', '#ff9b3d', '#58c98a', '#fff0b3', '#e04826'];
-  const pieces = [];
-  for (let i = 0; i < 38; i += 1) {
-    const left = (i * 2.65 + (i % 3) * 0.9) % 98;
-    const w = 6 + (i % 4) * 2;
-    const h = 10 + (i % 3) * 4;
-    const dur = 3.2 + (i % 5) * 0.65;
-    const delay = -(i * 0.14);
-    const drift = (i % 2 === 0 ? 1 : -1) * (34 + (i % 4) * 24);
-    const spin = (i % 2 === 0 ? 1 : -1) * (240 + (i % 4) * 90);
-    const color = palette[i % palette.length];
-    pieces.push(
-      `<span class="ember-confetti" style="left:${left.toFixed(1)}%;--cf-w:${w}px;--cf-h:${h}px;--cf-dur:${dur.toFixed(2)}s;--cf-delay:${delay.toFixed(2)}s;--cf-drift:${drift}px;--cf-spin:${spin}deg;--cf-color:${color}"></span>`
-    );
-  }
-  els.confettiLayer.innerHTML = pieces.join('');
-}
 
-function startNewMatch(seed) {
-  clearScheduled();
-  const urlSeed = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('seed') : null;
-  const resolvedSeed = seed !== undefined ? seed : urlSeed ? Number(urlSeed) : undefined;
-  ui.match = beginDuel(resolvedSeed !== undefined && Number.isFinite(resolvedSeed) ? { seed: resolvedSeed } : {});
-  ui.screen = 'playing';
-  ui.aiRunning = false;
-  ui.rulesOpen = false;
-  ui.justEnteredIds.clear();
-  ui.hitIds.clear();
-  ui.buffedIds.clear();
-  ui.lungingId = null;
-  ui.lastTaunt = '';
-  ui.lastMood = '';
-  renderVictoryConfetti(false);
-  clearSelection();
-  if (els.eventBanner) els.eventBanner.hidden = true;
-  els.table.classList.remove('has-banner');
-  sound.cardSnap();
-  render();
-}
-
-function triggerBoardShake(heavy = false) {
-  const cls = heavy ? 'is-heavy-shaking' : 'is-shaking';
-  els.table.classList.remove('is-shaking', 'is-heavy-shaking');
-  void els.table.offsetWidth;
-  els.table.classList.add(cls);
-  schedule(() => els.table.classList.remove(cls), heavy ? 440 : 350);
-}
-
-function pulseLife(seat) {
-  const targetEl = seat === 'hero' ? els.playerPortrait : els.aiPortrait;
-  if (!targetEl) return;
-  targetEl.classList.remove('life-pulse');
-  void targetEl.offsetWidth;
-  targetEl.classList.add('life-pulse');
-  schedule(() => targetEl.classList.remove('life-pulse'), 360);
-}
-
-function showEventBanner(kicker, title, { rival = false, fury = false, shift = false, duration = 1480 } = {}) {
-  if (!els.eventBanner) return;
-  if (ui.bannerTimer) window.clearTimeout(ui.bannerTimer);
-  els.eventBannerKicker.textContent = kicker;
-  els.eventBannerTitle.textContent = title;
-  els.eventBanner.classList.toggle('is-rival', rival);
-  els.eventBanner.classList.toggle('is-fury', fury);
-  els.eventBanner.classList.toggle('is-shift', shift);
-  els.eventBanner.hidden = false;
-  els.table.classList.add('has-banner');
-  els.eventBanner.style.animation = 'none';
-  void els.eventBanner.offsetWidth;
-  els.eventBanner.style.animation = '';
-  ui.bannerTimer = window.setTimeout(() => {
-    els.eventBanner.hidden = true;
-    els.table.classList.remove('has-banner');
-    ui.bannerTimer = null;
-  }, duration);
-}
-
-function getAnchorCenter(el, yRatio = 0.42) {
-  if (!el || !els.table) return null;
-  const rect = el.getBoundingClientRect();
-  const rootRect = els.table.getBoundingClientRect();
-  return {
-    x: rect.left - rootRect.left + rect.width / 2,
-    y: rect.top - rootRect.top + rect.height * yRatio,
-  };
-}
-
-function spawnSparkBurst(x, y, count = 12) {
-  if (!els.vfxLayer) return;
-  for (let i = 0; i < count; i += 1) {
-    const p = document.createElement('div');
-    p.className = 'spark-particle';
-    const angle = (Math.PI * 2 * i) / count + (Math.random() * 0.35 - 0.175);
-    const dist = 36 + Math.random() * 48;
-    const size = 6 + Math.random() * 5;
-    p.style.left = `${x}px`;
-    p.style.top = `${y}px`;
-    p.style.setProperty('--sp-size', `${size.toFixed(1)}px`);
-    p.style.setProperty('--dx', `${(Math.cos(angle) * dist).toFixed(1)}px`);
-    p.style.setProperty('--dy', `${(Math.sin(angle) * dist).toFixed(1)}px`);
-    els.vfxLayer.appendChild(p);
-    schedule(() => p.remove(), 700);
-  }
-}
-
-function spawnSpellRing(x, y, color = '#ffb84d') {
-  if (!els.vfxLayer) return;
-  const ring = document.createElement('div');
-  ring.className = 'spell-ring';
-  ring.style.left = `${x}px`;
-  ring.style.top = `${y}px`;
-  ring.style.setProperty('--ring-color', color);
-  els.vfxLayer.appendChild(ring);
-  schedule(() => ring.remove(), 540);
-}
-
-function spawnFloaterAt(x, y, text, variant = 'damage') {
-  if (!els.floaterLayer) return;
-  const node = document.createElement('div');
-  node.className = `floater floater-${variant}`;
-  node.textContent = text;
-  const tilt = variant === 'heavy' ? -4 : variant === 'damage' ? 3 : 0;
-  node.style.left = `${x}px`;
-  node.style.top = `${y}px`;
-  node.style.setProperty('--fl-rot', `${tilt}deg`);
-  els.floaterLayer.appendChild(node);
-  schedule(() => node.remove(), 1060);
-}
-
-function spawnFloater(anchorEl, text, variant = 'damage', yRatio = 0.25) {
-  const pos = getAnchorCenter(anchorEl, yRatio);
-  if (pos) spawnFloaterAt(pos.x, pos.y, text, variant);
-}
-
-function captureUnitPositions() {
-  const map = new Map();
-  if (!els.table) return map;
-  const rootRect = els.table.getBoundingClientRect();
-  document.querySelectorAll('[data-board-uid]').forEach((el) => {
-    const rect = el.getBoundingClientRect();
-    map.set(el.dataset.boardUid, {
-      x: rect.left - rootRect.left + rect.width / 2,
-      y: rect.top - rootRect.top + rect.height * 0.22,
-    });
-  });
-  return map;
-}
-
-function findUnitElement(uid) {
-  return document.querySelector(`[data-board-uid="${uid}"]`);
-}
-
-function processLog(log, cachedPositions = null) {
-  for (const ev of log) {
-    if (ev.kind === 'hearth-shift') {
-      sound.hearthShiftCue();
-      showEventBanner(ev.shift.kicker, ev.shift.banner, { shift: true, duration: 1650 });
-      const center = getAnchorCenter(els.table, 0.45);
-      if (center) {
-        spawnSparkBurst(center.x, center.y, 14);
-        spawnSpellRing(center.x, center.y, '#f5c75d');
-      }
-    } else if (ev.kind === 'unit-summoned') {
-      ui.justEnteredIds.add(ev.card.instanceId);
-      sound.cardSnap();
-      schedule(() => ui.justEnteredIds.delete(ev.card.instanceId), 440);
-      schedule(() => {
-        const node = findUnitElement(ev.card.instanceId);
-        const pos = getAnchorCenter(node, 0.5);
-        if (pos) {
-          const theme = ELEMENTS[ev.card.element] || ELEMENTS.flame;
-          spawnSpellRing(pos.x, pos.y, theme.accent);
-          spawnSparkBurst(pos.x, pos.y, 8);
-        }
-      }, 20);
-    } else if (ev.kind === 'gust-empowered') {
-      schedule(() => {
-        const node = findUnitElement(ev.instanceId);
-        if (node) spawnFloater(node, 'SWIFT!', 'kindle', 0.12);
-      }, 60);
-    } else if (ev.kind === 'spell-cast') {
-      sound.castWhoosh();
-      const suitColor = (ELEMENTS[ev.card.element] || ELEMENTS.flame).accent;
-      if (ev.card.spell?.op === 'sweepBoard') {
-        const lane = ev.seat === 'hero' ? els.aiBoard : els.playerBoard;
-        if (lane) {
-          lane.classList.remove('is-spell-sweeping');
-          void lane.offsetWidth;
-          lane.classList.add('is-spell-sweeping');
-          schedule(() => lane.classList.remove('is-spell-sweeping'), 440);
-          const pos = getAnchorCenter(lane, 0.5);
-          if (pos) spawnSpellRing(pos.x, pos.y, suitColor);
-        }
-      } else if (ev.target) {
-        let pos = null;
-        if (ev.target.kind === 'hero') {
-          pos = getAnchorCenter(ev.target.seat === 'rival' ? els.aiPortrait : els.playerPortrait, 0.5);
-        } else {
-          pos =
-            (cachedPositions && cachedPositions.get(ev.target.instanceId)) ||
-            getAnchorCenter(findUnitElement(ev.target.instanceId), 0.5);
-        }
-        if (pos) {
-          spawnSpellRing(pos.x, pos.y, suitColor);
-          spawnSparkBurst(pos.x, pos.y, 10);
-        }
-      }
-    } else if (ev.kind === 'chain-fired') {
-      sound.chainChime(ev.level);
-      const theme = ELEMENTS[ev.element] || ELEMENTS.flame;
-      const laneEl = ev.seat === 'hero' ? els.playerBoard : els.aiBoard;
-      const lanePos = getAnchorCenter(laneEl, 0.5);
-      if (lanePos) {
-        spawnSparkBurst(lanePos.x, lanePos.y, 12 + ev.level * 6);
-        spawnSpellRing(lanePos.x, lanePos.y, '#ffb84d');
-      }
-      const kicker = ev.seat === 'hero' ? `${theme.title} Resonance` : `Vesper · ${theme.title}`;
-      const bannerTitle =
-        ev.level === 1
-          ? 'KINDLE ×1 · +1 EMBER'
-          : ev.level === 2
-            ? 'KINDLE CHAIN ×2 · +1/+1'
-            : 'KINDLE CHAIN ×3 · 2 BURN!';
-      showEventBanner(kicker, bannerTitle, { rival: ev.seat === 'rival', duration: 1550 });
-      if (ev.level >= 3) triggerBoardShake(true);
-    } else if (ev.kind === 'fury-ignited') {
-      sound.furyFanfare();
-      const portrait = ev.seat === 'hero' ? els.playerPortrait : els.aiPortrait;
-      const pos = getAnchorCenter(portrait, 0.5);
-      if (pos) {
-        spawnSparkBurst(pos.x, pos.y, 18);
-        spawnSpellRing(pos.x, pos.y, '#ffcf5c');
-      }
-      showEventBanner(
-        ev.seat === 'hero' ? 'Comeback Spark' : 'Rival Comeback',
-        ev.seat === 'hero' ? 'HEARTH FURY · +2 EMBERS & DRAW' : 'VESPER FURY · +2 EMBERS & DRAW',
-        { rival: ev.seat === 'rival', fury: true, duration: 1600 }
+  _setConfetti(enabled) {
+    if (!enabled) {
+      this.dom.confettiBin.innerHTML = '';
+      this.confettiReady = false;
+      return;
+    }
+    if (this.confettiReady) return;
+    this.confettiReady = true;
+    const colors = ['#ffd666', '#f26d2b', '#ff9b3d', '#58c98a', '#fff0b3', '#e04826'];
+    const parts = [];
+    for (let i = 0; i < 38; i += 1) {
+      const left = ((i * 2.65 + (i % 3) * 0.9) % 98).toFixed(1);
+      const w = 6 + (i % 4) * 2;
+      const h = 10 + (i % 3) * 4;
+      const dur = (3.2 + (i % 5) * 0.65).toFixed(2);
+      const del = (-(i * 0.14)).toFixed(2);
+      const dx = (i % 2 === 0 ? 1 : -1) * (34 + (i % 4) * 24);
+      const spin = (i % 2 === 0 ? 1 : -1) * (240 + (i % 4) * 90);
+      parts.push(
+        `<span class="confetti-piece" style="left:${left}%;--w:${w}px;--h:${h}px;--dur:${dur}s;--del:${del}s;--dx:${dx}px;--spin:${spin}deg;--col:${colors[i % colors.length]}"></span>`
       );
-      triggerBoardShake(true);
-    } else if (ev.kind === 'strike') {
-      sound.clashSwing();
-    } else if (ev.kind === 'hero-hit') {
-      const heavy = ev.amount >= 4;
-      sound.impactThud(heavy);
-      pulseLife(ev.seat);
-      const anchor = ev.seat === 'hero' ? els.playerPortrait : els.aiPortrait;
-      const pos = getAnchorCenter(anchor, ev.seat === 'rival' ? 0.5 : 0.15);
-      if (pos) {
-        const xOff = ev.seat === 'rival' ? 110 : 120;
-        const yOff = ev.seat === 'rival' ? 28 : -22;
-        spawnFloaterAt(pos.x + xOff, pos.y + yOff, heavy ? `-${ev.amount}!` : `-${ev.amount}`, heavy ? 'heavy' : 'damage');
-        if (heavy) spawnSparkBurst(pos.x, pos.y, 14);
-      }
-      if (heavy) triggerBoardShake(ev.amount >= 5);
-    } else if (ev.kind === 'unit-hit') {
-      const heavy = ev.amount >= 4;
-      sound.impactThud(heavy);
-      ui.hitIds.add(ev.instanceId);
-      schedule(() => ui.hitIds.delete(ev.instanceId), 340);
-      const saved = cachedPositions && cachedPositions.get(ev.instanceId);
-      const label = heavy ? `-${ev.amount}!` : `-${ev.amount}`;
-      if (saved) {
-        spawnFloaterAt(saved.x, saved.y, label, heavy ? 'heavy' : 'damage');
-        if (heavy) spawnSparkBurst(saved.x, saved.y, 10);
-      } else {
-        const unitEl = findUnitElement(ev.instanceId);
-        spawnFloater(unitEl || (ev.seat === 'hero' ? els.playerBoard : els.aiBoard), label, heavy ? 'heavy' : 'damage', 0.18);
-      }
-      if (heavy) triggerBoardShake(false);
-    } else if (ev.kind === 'hero-mend') {
-      sound.mendChord();
-      pulseLife(ev.seat);
-      const anchor = ev.seat === 'hero' ? els.playerPortrait : els.aiPortrait;
-      const pos = getAnchorCenter(anchor, ev.seat === 'rival' ? 0.5 : 0.15);
-      if (pos) spawnFloaterAt(pos.x + 110, pos.y + (ev.seat === 'rival' ? 24 : -20), `+${ev.amount} HP`, 'heal');
-    } else if (ev.kind === 'unit-boost') {
-      sound.mendChord();
-      ui.buffedIds.add(ev.instanceId);
-      schedule(() => ui.buffedIds.delete(ev.instanceId), 440);
-      const label = ev.power > 0 && ev.health > 0 ? `+${ev.power}/+${ev.health}` : ev.power > 0 ? `+${ev.power} ATK` : `+0/+${ev.health}`;
-      const saved = cachedPositions && cachedPositions.get(ev.instanceId);
-      if (saved) {
-        spawnFloaterAt(saved.x, saved.y - 42, label, 'buff');
-      } else {
-        const unitEl = findUnitElement(ev.instanceId);
-        spawnFloater(unitEl || els.playerBoard, label, 'buff', -0.06);
-      }
-    } else if (ev.kind === 'match-end') {
-      ui.aiRunning = false;
-      clearSelection();
-      schedule(() => {
-        ui.screen = 'ended';
-        if (ev.victor === 'hero') {
-          sound.victoryTheme();
-          renderVictoryConfetti(true);
-        } else {
-          sound.defeatTheme();
-          renderVictoryConfetti(false);
+    }
+    this.dom.confettiBin.innerHTML = parts.join('');
+  }
+
+  startMatch(customSeed) {
+    this._clearClocks();
+    const paramSeed = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('seed') : null;
+    const chosen = customSeed !== undefined ? customSeed : paramSeed ? Number(paramSeed) : undefined;
+    this.session = startDuelSession(chosen !== undefined && Number.isFinite(chosen) ? { seed: chosen } : {});
+    this.view = 'play';
+    this.aiBusy = false;
+    this.rulesOpen = false;
+    this.enteringUids.clear();
+    this.hurtUids.clear();
+    this.buffUids.clear();
+    this.lungingUid = null;
+    this.prevQuip = '';
+    this.prevMood = '';
+    this._setConfetti(false);
+    this._dropSelection();
+    this.dom.clashBanner.hidden = true;
+    this.dom.stage.classList.remove('banner-up');
+    this.audio.playCardSlam();
+    this.paint();
+  }
+
+  _shakeStage(heavy = false) {
+    const cls = heavy ? 'fx-quake' : 'fx-shake';
+    this.dom.stage.classList.remove('fx-shake', 'fx-quake');
+    void this.dom.stage.offsetWidth;
+    this.dom.stage.classList.add(cls);
+    this._later(() => this.dom.stage.classList.remove(cls), heavy ? 440 : 350);
+  }
+
+  _bumpPlate(side) {
+    const node = side === 'player' ? this.dom.playerPlate : this.dom.rivalPlate;
+    node.classList.remove('fx-bump');
+    void node.offsetWidth;
+    node.classList.add('fx-bump');
+    this._later(() => node.classList.remove('fx-bump'), 360);
+  }
+
+  _flashBanner(kicker, title, { ai = false, fury = false, shift = false, ms = 1500 } = {}) {
+    if (this.bannerClock) window.clearTimeout(this.bannerClock);
+    this.dom.clashKicker.textContent = kicker;
+    this.dom.clashTitle.textContent = title;
+    this.dom.clashBanner.classList.toggle('is-ai', ai);
+    this.dom.clashBanner.classList.toggle('is-fury', fury);
+    this.dom.clashBanner.classList.toggle('is-shift', shift);
+    this.dom.clashBanner.hidden = false;
+    this.dom.stage.classList.add('banner-up');
+    this.dom.clashBanner.style.animation = 'none';
+    void this.dom.clashBanner.offsetWidth;
+    this.dom.clashBanner.style.animation = '';
+    this.bannerClock = window.setTimeout(() => {
+      this.dom.clashBanner.hidden = true;
+      this.dom.stage.classList.remove('banner-up');
+      this.bannerClock = null;
+    }, ms);
+  }
+
+  _pointOf(node, yRatio = 0.45) {
+    if (!node) return null;
+    const r = node.getBoundingClientRect();
+    const base = this.dom.stage.getBoundingClientRect();
+    return { x: r.left - base.left + r.width / 2, y: r.top - base.top + r.height * yRatio };
+  }
+
+  _burstSparks(x, y, count = 12) {
+    for (let i = 0; i < count; i += 1) {
+      const dot = document.createElement('div');
+      dot.className = 'fx-spark';
+      const theta = (Math.PI * 2 * i) / count + (Math.random() * 0.35 - 0.175);
+      const dist = 36 + Math.random() * 48;
+      const sz = 6 + Math.random() * 5;
+      dot.style.left = `${x}px`;
+      dot.style.top = `${y}px`;
+      dot.style.setProperty('--sz', `${sz.toFixed(1)}px`);
+      dot.style.setProperty('--dx', `${(Math.cos(theta) * dist).toFixed(1)}px`);
+      dot.style.setProperty('--dy', `${(Math.sin(theta) * dist).toFixed(1)}px`);
+      this.dom.fxLayer.appendChild(dot);
+      this._later(() => dot.remove(), 700);
+    }
+  }
+
+  _expandRing(x, y, color = '#ffb84d') {
+    const ring = document.createElement('div');
+    ring.className = 'fx-ring';
+    ring.style.left = `${x}px`;
+    ring.style.top = `${y}px`;
+    ring.style.setProperty('--ring', color);
+    this.dom.fxLayer.appendChild(ring);
+    this._later(() => ring.remove(), 540);
+  }
+
+  _popAt(x, y, text, style = 'dmg') {
+    const tag = document.createElement('div');
+    tag.className = `pop-tag pop-${style}`;
+    tag.textContent = text;
+    const rot = style === 'heavy' ? -4 : style === 'dmg' ? 3 : 0;
+    tag.style.left = `${x}px`;
+    tag.style.top = `${y}px`;
+    tag.style.setProperty('--rot', `${rot}deg`);
+    this.dom.popLayer.appendChild(tag);
+    this._later(() => tag.remove(), 1060);
+  }
+
+  _snapshotUnits() {
+    const coords = new Map();
+    const base = this.dom.stage.getBoundingClientRect();
+    document.querySelectorAll('[data-unit-uid]').forEach((node) => {
+      const r = node.getBoundingClientRect();
+      coords.set(node.dataset.unitUid, {
+        x: r.left - base.left + r.width / 2,
+        y: r.top - base.top + r.height * 0.22,
+      });
+    });
+    return coords;
+  }
+
+  _unitNode(uid) {
+    return document.querySelector(`[data-unit-uid="${uid}"]`);
+  }
+
+  _applyEvents(events, savedPos = null) {
+    for (const ev of events) {
+      if (ev.type === 'shift') {
+        this.audio.playShift();
+        this._flashBanner(ev.shift.kicker, ev.shift.headline, { shift: true, ms: 1650 });
+        const mid = this._pointOf(this.dom.stage, 0.45);
+        if (mid) {
+          this._burstSparks(mid.x, mid.y, 14);
+          this._expandRing(mid.x, mid.y, '#f5c75d');
         }
-        render();
-      }, 540);
-    }
-  }
-}
-
-function getActiveTargetMode() {
-  const { match } = ui;
-  if (match.victor || match.turnOwner !== 'hero' || ui.aiRunning) return null;
-
-  if (ui.selectedHandId) {
-    const card = match.seat('hero').hand.find((c) => c.instanceId === ui.selectedHandId);
-    if (!card) return null;
-    const targets = match.enumerateSpellTargets('hero', card);
-    if (!targets) return null;
-    return { kind: 'spell', card, targets };
-  }
-
-  if (ui.selectedAttackerId) {
-    const unit = match.seat('hero').field.find((c) => c.instanceId === ui.selectedAttackerId);
-    if (!unit || !match.unitCanStrike('hero', unit)) return null;
-    return { kind: 'attack', unit, targets: match.enumerateStrikeTargets('hero') };
-  }
-
-  return null;
-}
-
-function isTargetValid(mode, descriptor) {
-  if (!mode) return false;
-  return mode.targets.some(
-    (t) =>
-      t.kind === descriptor.kind &&
-      t.seat === descriptor.seat &&
-      (t.kind === 'hero' || t.instanceId === descriptor.instanceId)
-  );
-}
-
-function handleHandCardClick(instanceId) {
-  const { match } = ui;
-  if (ui.screen !== 'playing' || ui.aiRunning || match.turnOwner !== 'hero' || match.victor) return;
-
-  const card = match.seat('hero').hand.find((c) => c.instanceId === instanceId);
-  if (!card) return;
-
-  if (!match.legalPlayCheck('hero', card)) {
-    if (card.category === 'unit' && match.seat('hero').field.length >= RULES.fieldLimit) {
-      match.feedLine = 'Arena row full (4 creatures max).';
-    } else if (card.cost > match.seat('hero').mana) {
-      match.feedLine = `Need ${card.cost} Embers for ${card.name}.`;
-    } else {
-      match.feedLine = `${card.name} has no valid target right now.`;
-    }
-    render();
-    return;
-  }
-
-  if (ui.selectedHandId === instanceId) {
-    clearSelection();
-    render();
-    return;
-  }
-
-  ui.selectedAttackerId = null;
-  const targets = match.enumerateSpellTargets('hero', card);
-  if (targets) {
-    ui.selectedHandId = instanceId;
-    sound.tapClick();
-    render();
-    return;
-  }
-
-  const positions = captureUnitPositions();
-  const res = match.commitCard('hero', instanceId, null);
-  if (res.ok) {
-    clearSelection();
-    render();
-    processLog(res.log, positions);
-    render();
-  }
-}
-
-function handleBoardUnitClick(seat, instanceId) {
-  const { match } = ui;
-  if (ui.screen !== 'playing' || ui.aiRunning || match.turnOwner !== 'hero' || match.victor) return;
-
-  const mode = getActiveTargetMode();
-  const desc = { kind: 'unit', seat, instanceId };
-
-  if (mode && isTargetValid(mode, desc)) {
-    if (mode.kind === 'spell') {
-      const positions = captureUnitPositions();
-      const res = match.commitCard('hero', mode.card.instanceId, desc);
-      if (res.ok) {
-        clearSelection();
-        render();
-        processLog(res.log, positions);
-        render();
+      } else if (ev.type === 'summon') {
+        this.enteringUids.add(ev.card.uid);
+        this.audio.playCardSlam();
+        this._later(() => this.enteringUids.delete(ev.card.uid), 440);
+        this._later(() => {
+          const p = this._pointOf(this._unitNode(ev.card.uid), 0.5);
+          if (p) {
+            this._expandRing(p.x, p.y, (SUIT_THEME[ev.card.suit] || SUIT_THEME.flame).vivid);
+            this._burstSparks(p.x, p.y, 8);
+          }
+        }, 20);
+      } else if (ev.type === 'gust-boost') {
+        this._later(() => {
+          const p = this._pointOf(this._unitNode(ev.uid), 0.08);
+          if (p) this._popAt(p.x, p.y, 'SWIFT!', 'note');
+        }, 60);
+      } else if (ev.type === 'spell') {
+        this.audio.playSpellCast();
+        const col = (SUIT_THEME[ev.card.suit] || SUIT_THEME.flame).vivid;
+        if (ev.card.cast?.type === 'sweep') {
+          const lane = ev.side === 'player' ? this.dom.rivalLane : this.dom.playerLane;
+          lane.classList.remove('fx-sweep');
+          void lane.offsetWidth;
+          lane.classList.add('fx-sweep');
+          this._later(() => lane.classList.remove('fx-sweep'), 440);
+          const p = this._pointOf(lane, 0.5);
+          if (p) this._expandRing(p.x, p.y, col);
+        } else if (ev.target) {
+          const p =
+            ev.target.kind === 'face'
+              ? this._pointOf(ev.target.side === 'ai' ? this.dom.rivalPlate : this.dom.playerPlate, 0.5)
+              : savedPos?.get(ev.target.uid) || this._pointOf(this._unitNode(ev.target.uid), 0.5);
+          if (p) {
+            this._expandRing(p.x, p.y, col);
+            this._burstSparks(p.x, p.y, 10);
+          }
+        }
+      } else if (ev.type === 'chain') {
+        this.audio.playChain(ev.tier);
+        const suitName = (SUIT_THEME[ev.suit] || SUIT_THEME.flame).name;
+        const lanePos = this._pointOf(ev.side === 'player' ? this.dom.playerLane : this.dom.rivalLane, 0.5);
+        if (lanePos) {
+          this._burstSparks(lanePos.x, lanePos.y, 12 + ev.tier * 6);
+          this._expandRing(lanePos.x, lanePos.y, '#ffb84d');
+        }
+        const kicker = ev.side === 'player' ? `${suitName} Resonance` : `Vesper · ${suitName}`;
+        const headline =
+          ev.tier === 1
+            ? 'KINDLE ×1 · +1 EMBER'
+            : ev.tier === 2
+              ? 'KINDLE CHAIN ×2 · +1/+1'
+              : 'KINDLE CHAIN ×3 · 2 BURN!';
+        this._flashBanner(kicker, headline, { ai: ev.side === 'ai', ms: 1550 });
+        if (ev.tier >= 3) this._shakeStage(true);
+      } else if (ev.type === 'fury') {
+        this.audio.playFury();
+        const p = this._pointOf(ev.side === 'player' ? this.dom.playerPlate : this.dom.rivalPlate, 0.5);
+        if (p) {
+          this._burstSparks(p.x, p.y, 18);
+          this._expandRing(p.x, p.y, '#ffcf5c');
+        }
+        this._flashBanner(
+          ev.side === 'player' ? 'Comeback Spark' : 'Rival Comeback',
+          ev.side === 'player' ? 'HEARTH FURY · +2 EMBERS & DRAW' : 'VESPER FURY · +2 EMBERS & DRAW',
+          { ai: ev.side === 'ai', fury: true, ms: 1600 }
+        );
+        this._shakeStage(true);
+      } else if (ev.type === 'attack') {
+        this.audio.playSwing();
+      } else if (ev.type === 'face-damage') {
+        const heavy = ev.amount >= 4;
+        this.audio.playHit(heavy);
+        this._bumpPlate(ev.side);
+        const p = this._pointOf(ev.side === 'player' ? this.dom.playerPlate : this.dom.rivalPlate, ev.side === 'ai' ? 0.5 : 0.15);
+        if (p) {
+          this._popAt(p.x + (ev.side === 'ai' ? 110 : 120), p.y + (ev.side === 'ai' ? 28 : -22), heavy ? `-${ev.amount}!` : `-${ev.amount}`, heavy ? 'heavy' : 'dmg');
+          if (heavy) this._burstSparks(p.x, p.y, 14);
+        }
+        if (heavy) this._shakeStage(ev.amount >= 5);
+      } else if (ev.type === 'unit-damage') {
+        const heavy = ev.amount >= 4;
+        this.audio.playHit(heavy);
+        this.hurtUids.add(ev.uid);
+        this._later(() => this.hurtUids.delete(ev.uid), 340);
+        const p = savedPos?.get(ev.uid) || this._pointOf(this._unitNode(ev.uid), 0.18);
+        if (p) {
+          this._popAt(p.x, p.y, heavy ? `-${ev.amount}!` : `-${ev.amount}`, heavy ? 'heavy' : 'dmg');
+          if (heavy) this._burstSparks(p.x, p.y, 10);
+        }
+        if (heavy) this._shakeStage(false);
+      } else if (ev.type === 'face-heal') {
+        this.audio.playHeal();
+        this._bumpPlate(ev.side);
+        const p = this._pointOf(ev.side === 'player' ? this.dom.playerPlate : this.dom.rivalPlate, ev.side === 'ai' ? 0.5 : 0.15);
+        if (p) this._popAt(p.x + 110, p.y + (ev.side === 'ai' ? 24 : -20), `+${ev.amount} HP`, 'heal');
+      } else if (ev.type === 'unit-buff') {
+        this.audio.playHeal();
+        this.buffUids.add(ev.uid);
+        this._later(() => this.buffUids.delete(ev.uid), 440);
+        const text = ev.atk > 0 && ev.hp > 0 ? `+${ev.atk}/+${ev.hp}` : ev.atk > 0 ? `+${ev.atk} ATK` : `+0/+${ev.hp}`;
+        const saved = savedPos?.get(ev.uid);
+        const p = saved ? { x: saved.x, y: saved.y - 42 } : this._pointOf(this._unitNode(ev.uid), -0.06);
+        if (p) this._popAt(p.x, p.y, text, 'buff');
+      } else if (ev.type === 'game-over') {
+        this.aiBusy = false;
+        this._dropSelection();
+        this._later(() => {
+          this.view = 'end';
+          if (ev.winner === 'player') {
+            this.audio.playVictory();
+            this._setConfetti(true);
+          } else {
+            this.audio.playDefeat();
+            this._setConfetti(false);
+          }
+          this.paint();
+        }, 540);
       }
-      return;
-    }
-    if (mode.kind === 'attack') {
-      executeStrike('hero', mode.unit.instanceId, desc);
-      return;
     }
   }
 
-  if (seat === 'hero') {
-    const unit = match.seat('hero').field.find((c) => c.instanceId === instanceId);
-    if (!unit || !match.unitCanStrike('hero', unit)) return;
-    if (ui.selectedAttackerId === instanceId) {
-      clearSelection();
-    } else {
-      ui.selectedHandId = null;
-      ui.selectedAttackerId = instanceId;
-      sound.tapClick();
+  _aimContext() {
+    if (this.session.winner || this.session.active !== 'player' || this.aiBusy) return null;
+    if (this.pickedHandUid) {
+      const card = this.session.side('player').hand.find((c) => c.uid === this.pickedHandUid);
+      if (!card) return null;
+      const targets = this.session.spellTargets('player', card);
+      return targets ? { mode: 'spell', card, targets } : null;
     }
-    render();
-  }
-}
-
-function handleHeroFaceClick(seat) {
-  const { match } = ui;
-  if (ui.screen !== 'playing' || ui.aiRunning || match.turnOwner !== 'hero' || match.victor) return;
-
-  const mode = getActiveTargetMode();
-  const desc = { kind: 'hero', seat };
-  if (!mode || !isTargetValid(mode, desc)) return;
-
-  if (mode.kind === 'spell') {
-    const res = match.commitCard('hero', mode.card.instanceId, desc);
-    if (res.ok) {
-      clearSelection();
-      render();
-      processLog(res.log);
-      render();
+    if (this.pickedUnitUid) {
+      const unit = this.session.side('player').board.find((u) => u.uid === this.pickedUnitUid);
+      if (!unit || !this.session.canStrike('player', unit)) return null;
+      return { mode: 'attack', unit, targets: this.session.attackTargets('player') };
     }
-  } else if (mode.kind === 'attack') {
-    executeStrike('hero', mode.unit.instanceId, desc);
-  }
-}
-
-function executeStrike(seat, attackerId, target) {
-  ui.lungingId = attackerId;
-  render();
-  schedule(() => {
-    const positions = captureUnitPositions();
-    ui.lungingId = null;
-    const res = ui.match.resolveStrike(seat, attackerId, target);
-    if (res.ok) {
-      clearSelection();
-      processLog(res.log, positions);
-    }
-    render();
-  }, 150);
-}
-
-function handleEndTurn() {
-  const { match } = ui;
-  if (ui.screen !== 'playing' || ui.aiRunning || match.turnOwner !== 'hero' || match.victor) return;
-
-  clearSelection();
-  sound.turnBell();
-  const log = match.advanceTurn('rival');
-  processLog(log);
-  ui.aiRunning = true;
-  render();
-  schedule(runRivalStep, 600);
-}
-
-function runRivalStep() {
-  const { match } = ui;
-  if (ui.screen !== 'playing' || match.victor || match.turnOwner !== 'rival') {
-    ui.aiRunning = false;
-    render();
-    return;
+    return null;
   }
 
-  const move = match.computeRivalMove('rival', 0.78);
-  if (move.action === 'pass') {
-    const log = match.advanceTurn('hero');
-    ui.aiRunning = false;
-    processLog(log);
-    render();
-    return;
-  }
-
-  if (move.action === 'play') {
-    const positions = captureUnitPositions();
-    const res = match.commitCard('rival', move.cardId, move.target);
-    if (res.ok) {
-      render();
-      processLog(res.log, positions);
-      render();
-    }
-    if (!match.victor) {
-      schedule(runRivalStep, 720);
-    }
-    return;
-  }
-
-  if (move.action === 'strike') {
-    ui.lungingId = move.unitId;
-    render();
-    schedule(() => {
-      const positions = captureUnitPositions();
-      ui.lungingId = null;
-      const res = match.resolveStrike('rival', move.unitId, move.target);
-      if (res.ok) {
-        processLog(res.log, positions);
-      }
-      render();
-      if (!match.victor) {
-        schedule(runRivalStep, 640);
-      }
-    }, 175);
-  }
-}
-
-function renderEmberPips(container, current, max, compact = false) {
-  const pips = [];
-  const total = Math.max(max, current);
-  const iconSize = compact ? 10 : 12;
-  for (let i = 0; i < total; i += 1) {
-    const filled = i < current;
-    const bonus = i >= max;
-    pips.push(
-      `<span class="ember-pip ${filled ? 'is-filled' : ''} ${bonus ? 'is-bonus' : ''}" aria-hidden="true">${renderGlyph('ember', iconSize)}</span>`
+  _isTargetAllowed(aim, desc) {
+    if (!aim) return false;
+    return aim.targets.some(
+      (t) => t.kind === desc.kind && t.side === desc.side && (t.kind === 'face' || t.uid === desc.uid)
     );
   }
-  container.innerHTML = pips.join('');
-}
 
-function renderTraitBadges(flags, elementKey) {
-  const out = [];
-  if (elementKey === 'wild') {
-    out.push(`<span class="trait-tag trait-wild">${renderElementCrest('wild', 10)}<span>Wild</span></span>`);
-  }
-  if (flags && flags.length > 0) {
-    for (const f of flags) {
-      if (f === 'ward') {
-        out.push(`<span class="trait-tag trait-ward">${renderGlyph('ward', 10)}<span>Ward</span></span>`);
-      } else if (f === 'swift') {
-        out.push(`<span class="trait-tag trait-swift">${renderGlyph('swift', 10)}<span>Swift</span></span>`);
+  _clickHandCard(uid) {
+    if (this.view !== 'play' || this.aiBusy || this.session.active !== 'player' || this.session.winner) return;
+    const card = this.session.side('player').hand.find((c) => c.uid === uid);
+    if (!card) return;
+
+    if (!this.session.canPlay('player', card)) {
+      if (card.kind === 'creature' && this.session.side('player').board.length >= CONFIG.boardCap) {
+        this.session.statusText = 'Arena row full (4 creatures max).';
+      } else if (card.cost > this.session.side('player').embers) {
+        this.session.statusText = `Need ${card.cost} Embers for ${card.name}.`;
+      } else {
+        this.session.statusText = `${card.name} has no valid target right now.`;
       }
+      this.paint();
+      return;
+    }
+
+    if (this.pickedHandUid === uid) {
+      this._dropSelection();
+      this.paint();
+      return;
+    }
+
+    this.pickedUnitUid = null;
+    if (this.session.spellTargets('player', card)) {
+      this.pickedHandUid = uid;
+      this.audio.playSelect();
+      this.paint();
+      return;
+    }
+
+    const pos = this._snapshotUnits();
+    const res = this.session.play('player', uid, null);
+    if (res.ok) {
+      this._dropSelection();
+      this.paint();
+      this._applyEvents(res.events, pos);
+      this.paint();
     }
   }
-  return out.join('');
-}
 
-function renderBoardLane(container, seat, mode) {
-  const units = ui.match.seat(seat).field;
-  if (units.length === 0) {
-    container.innerHTML = `<div class="lane-empty">${
-      seat === 'rival' ? "Vesper's side of the felt is open" : 'Play a creature onto the felt to seed a suit'
-    }</div>`;
-    return;
+  _clickUnit(side, uid) {
+    if (this.view !== 'play' || this.aiBusy || this.session.active !== 'player' || this.session.winner) return;
+    const aim = this._aimContext();
+    const desc = { kind: 'unit', side, uid };
+
+    if (aim && this._isTargetAllowed(aim, desc)) {
+      if (aim.mode === 'spell') {
+        const pos = this._snapshotUnits();
+        const res = this.session.play('player', aim.card.uid, desc);
+        if (res.ok) {
+          this._dropSelection();
+          this.paint();
+          this._applyEvents(res.events, pos);
+          this.paint();
+        }
+        return;
+      }
+      if (aim.mode === 'attack') {
+        this._runAttack('player', aim.unit.uid, desc);
+        return;
+      }
+    }
+
+    if (side === 'player') {
+      const unit = this.session.side('player').board.find((u) => u.uid === uid);
+      if (!unit || !this.session.canStrike('player', unit)) return;
+      if (this.pickedUnitUid === uid) {
+        this._dropSelection();
+      } else {
+        this.pickedHandUid = null;
+        this.pickedUnitUid = uid;
+        this.audio.playSelect();
+      }
+      this.paint();
+    }
   }
 
-  container.innerHTML = units
-    .map((unit, idx) => {
-      const theme = ELEMENTS[unit.element] || ELEMENTS.flame;
-      const ready = seat === 'hero' && !ui.aiRunning && ui.match.unitCanStrike('hero', unit);
-      const selected = seat === 'hero' && ui.selectedAttackerId === unit.instanceId;
-      const validTarget = isTargetValid(mode, { kind: 'unit', seat, instanceId: unit.instanceId });
-      const entering = ui.justEnteredIds.has(unit.instanceId);
-      const hit = ui.hitIds.has(unit.instanceId);
-      const buffed = ui.buffedIds.has(unit.instanceId);
-      const lunging = ui.lungingId === unit.instanceId;
-      const damaged = unit.health < unit.maxHealth;
+  _clickFace(side) {
+    if (this.view !== 'play' || this.aiBusy || this.session.active !== 'player' || this.session.winner) return;
+    const aim = this._aimContext();
+    const desc = { kind: 'face', side };
+    if (!aim || !this._isTargetAllowed(aim, desc)) return;
 
-      const classes = [
-        'board-card',
-        `suit-${unit.element}`,
-        `rarity-${unit.tier}`,
-        ready ? 'is-ready' : '',
-        selected ? 'is-selected' : '',
-        validTarget ? 'is-targetable' : '',
-        entering ? 'is-entering' : '',
-        hit ? 'is-hit' : '',
-        buffed ? 'is-buffed' : '',
-        lunging ? (seat === 'hero' ? 'is-lunging-up' : 'is-lunging-down') : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
+    if (aim.mode === 'spell') {
+      const res = this.session.play('player', aim.card.uid, desc);
+      if (res.ok) {
+        this._dropSelection();
+        this.paint();
+        this._applyEvents(res.events);
+        this.paint();
+      }
+    } else if (aim.mode === 'attack') {
+      this._runAttack('player', aim.unit.uid, desc);
+    }
+  }
 
-      const bobDelay = (idx * 0.45 + (seat === 'rival' ? 0.25 : 0)).toFixed(2);
+  _runAttack(side, attackerUid, target) {
+    this.lungingUid = attackerUid;
+    this.paint();
+    this._later(() => {
+      const pos = this._snapshotUnits();
+      this.lungingUid = null;
+      const res = this.session.strike(side, attackerUid, target);
+      if (res.ok) {
+        this._dropSelection();
+        this._applyEvents(res.events, pos);
+      }
+      this.paint();
+    }, 150);
+  }
 
-      return `
-        <button type="button" class="${classes}" data-board-uid="${unit.instanceId}" data-board-seat="${seat}" style="--bob-delay:${bobDelay}s;${elementStyleVars(unit.element)}" title="${unit.quip || unit.rules}">
-          <span class="board-card-inner">
-            ${ready ? '<span class="ready-chip">Ready</span>' : ''}
-            <span class="card-top-bar">
-              <span class="card-title">${unit.name}</span>
-              <span class="card-suit-badge" title="${theme.title}">${renderElementCrest(unit.element, 12)}</span>
+  _endPlayerTurn() {
+    if (this.view !== 'play' || this.aiBusy || this.session.active !== 'player' || this.session.winner) return;
+    this._dropSelection();
+    this.audio.playTurnBell();
+    const evs = this.session.nextTurn('ai');
+    this._applyEvents(evs);
+    this.aiBusy = true;
+    this.paint();
+    this._later(() => this._stepAi(), 580);
+  }
+
+  _stepAi() {
+    if (this.view !== 'play' || this.session.winner || this.session.active !== 'ai') {
+      this.aiBusy = false;
+      this.paint();
+      return;
+    }
+
+    const action = this.session.chooseAiAction('ai', 0.78);
+    if (action.kind === 'end') {
+      const evs = this.session.nextTurn('player');
+      this.aiBusy = false;
+      this._applyEvents(evs);
+      this.paint();
+      return;
+    }
+
+    if (action.kind === 'play') {
+      const pos = this._snapshotUnits();
+      const res = this.session.play('ai', action.cardUid, action.target);
+      if (res.ok) {
+        this.paint();
+        this._applyEvents(res.events, pos);
+        this.paint();
+      }
+      if (!this.session.winner) this._later(() => this._stepAi(), 700);
+      return;
+    }
+
+    if (action.kind === 'attack') {
+      this.lungingUid = action.attackerUid;
+      this.paint();
+      this._later(() => {
+        const pos = this._snapshotUnits();
+        this.lungingUid = null;
+        const res = this.session.strike('ai', action.attackerUid, action.target);
+        if (res.ok) this._applyEvents(res.events, pos);
+        this.paint();
+        if (!this.session.winner) this._later(() => this._stepAi(), 620);
+      }, 170);
+    }
+  }
+
+  _renderPips(node, cur, max, mini = false) {
+    const count = Math.max(cur, max);
+    const sz = mini ? 10 : 12;
+    let html = '';
+    for (let i = 0; i < count; i += 1) {
+      html += `<span class="mana-pip ${i < cur ? 'is-lit' : ''} ${i >= max ? 'is-extra' : ''}" aria-hidden="true">${uiGlyphSvg('ember', sz)}</span>`;
+    }
+    node.innerHTML = html;
+  }
+
+  _traitHtml(traits, suit) {
+    const out = [];
+    if (suit === 'wild') out.push(`<span class="t-chip t-wild">${suitIconSvg('wild', 10)}<span>Wild</span></span>`);
+    for (const tr of traits || []) {
+      if (tr === 'ward') out.push(`<span class="t-chip t-ward">${uiGlyphSvg('shield', 10)}<span>Ward</span></span>`);
+      else if (tr === 'swift') out.push(`<span class="t-chip t-swift">${uiGlyphSvg('bolt', 10)}<span>Swift</span></span>`);
+    }
+    return out.join('');
+  }
+
+  _paintLane(node, side, aim) {
+    const units = this.session.side(side).board;
+    if (units.length === 0) {
+      node.innerHTML = `<div class="empty-note">${
+        side === 'ai' ? "Vesper's side of the felt is open" : 'Play a creature onto the felt to seed a suit'
+      }</div>`;
+      return;
+    }
+
+    node.innerHTML = units
+      .map((u, idx) => {
+        const theme = SUIT_THEME[u.suit] || SUIT_THEME.flame;
+        const ready = side === 'player' && !this.aiBusy && this.session.canStrike('player', u);
+        const picked = side === 'player' && this.pickedUnitUid === u.uid;
+        const aimable = this._isTargetAllowed(aim, { kind: 'unit', side, uid: u.uid });
+        const cls = [
+          'unit-btn',
+          u.rarity === 'rare' ? 'is-rare' : '',
+          ready ? 'is-ready' : '',
+          picked ? 'is-picked' : '',
+          aimable ? 'is-aimable' : '',
+          this.enteringUids.has(u.uid) ? 'fx-enter' : '',
+          this.hurtUids.has(u.uid) ? 'fx-hit' : '',
+          this.buffUids.has(u.uid) ? 'fx-buff' : '',
+          this.lungingUid === u.uid ? (side === 'player' ? 'fx-lunge-up' : 'fx-lunge-down') : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const bob = (idx * 0.45 + (side === 'ai' ? 0.25 : 0)).toFixed(2);
+
+        return `
+          <button type="button" class="${cls}" data-unit-uid="${u.uid}" data-unit-side="${side}" style="--bob:${bob}s;${suitVars(u.suit)}" title="${u.flavor || u.text}">
+            <span class="unit-face">
+              ${ready ? '<span class="ready-flag">Ready</span>' : ''}
+              <span class="c-header">
+                <span class="c-name">${u.name}</span>
+                <span class="c-suit" title="${theme.name}">${suitIconSvg(u.suit, 12)}</span>
+              </span>
+              <span class="c-art">${cardPictureSvg(u)}</span>
+              <span class="c-gem-row"><span class="c-gem">${rarityIconSvg(u.rarity)}</span></span>
+              <span class="c-traits">${this._traitHtml(u.traits, u.suit)}</span>
+              <span class="c-stats">
+                <span class="stat-box stat-atk" title="Attack">${uiGlyphSvg('sword', 12)}<span>${u.atk}</span></span>
+                <span class="stat-box stat-hp ${u.hp < u.maxHp ? 'is-hurt' : ''}" title="Health">${uiGlyphSvg('heart', 12)}<span>${u.hp}</span></span>
+              </span>
             </span>
-            <span class="art-frame board-art-wrap">${renderCardIllustration(unit)}</span>
-            <span class="rarity-divider"><span class="rarity-gem-holder">${renderGem(unit.tier)}</span></span>
-            <span class="board-traits">${renderTraitBadges(unit.flags, unit.element)}</span>
-            <span class="card-stats">
-              <span class="stat-pill stat-atk" title="Attack">${renderGlyph('blade', 12)}<span>${unit.power}</span></span>
-              <span class="stat-pill stat-hp ${damaged ? 'is-damaged' : ''}" title="Health">${renderGlyph('vital', 12)}<span>${unit.health}</span></span>
-            </span>
-          </span>
-        </button>
-      `;
-    })
-    .join('');
-
-  container.querySelectorAll('.board-card').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      handleBoardUnitClick(btn.dataset.boardSeat, btn.dataset.boardUid);
-    });
-  });
-}
-
-function renderPlayerHand() {
-  const hand = ui.match.seat('hero').hand;
-  const count = hand.length;
-  const mid = (count - 1) / 2;
-
-  els.playerHand.innerHTML = hand
-    .map((card, index) => {
-      const theme = ELEMENTS[card.element] || ELEMENTS.flame;
-      const playable = !ui.aiRunning && ui.match.legalPlayCheck('hero', card);
-      const selected = ui.selectedHandId === card.instanceId;
-      const chainTier = playable ? ui.match.previewChainLevel('hero', card) : 0;
-      const offset = index - mid;
-      const angle = offset * 2.5;
-      const drop = Math.abs(offset) * Math.abs(offset) * 1.6;
-      const bobDelay = (index * 0.42).toFixed(2);
-      const keyNum = index < 5 ? index + 1 : null;
-
-      const classes = [
-        'hand-card',
-        `suit-${card.element}`,
-        `rarity-${card.tier}`,
-        card.category === 'spell' ? 'is-spell' : 'is-creature',
-        playable ? 'is-playable' : 'is-dimmed',
-        selected ? 'is-selected' : '',
-        chainTier > 0 ? 'is-kindle-ready' : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-
-      const kindleBadge =
-        chainTier > 0
-          ? `<span class="kindle-badge-pill">${renderGlyph('ember', 10)}<span>Kindle ×${chainTier}</span></span>`
-          : '';
-
-      const footerHtml =
-        card.category === 'unit'
-          ? `<div class="card-stats">
-               <span class="stat-pill stat-atk">${renderGlyph('blade', 12)}<span>${card.power}</span></span>
-               <span class="stat-pill stat-hp">${renderGlyph('vital', 12)}<span>${card.health}</span></span>
-             </div>`
-          : `<div class="spell-type-row"><span>${theme.title} Spell</span>${kindleBadge}</div>`;
-
-      return `
-        <button
-          type="button"
-          class="${classes}"
-          data-hand-uid="${card.instanceId}"
-          style="--fan-angle:${angle.toFixed(1)}deg;--fan-drop:${drop.toFixed(1)}px;--bob-delay:${bobDelay}s;${elementStyleVars(card.element)}"
-        >
-          <span class="hand-card-inner">
-            <span class="cost-badge" title="Ember cost">${card.cost}</span>
-            ${keyNum ? `<kbd class="card-keycap">${keyNum}</kbd>` : ''}
-            <div class="card-top-bar">
-              <span class="card-title">${card.name}</span>
-              <span class="card-suit-badge" title="${theme.title}">${renderElementCrest(card.element, 12)}</span>
-            </div>
-            <div class="art-frame hand-art-wrap">${renderCardIllustration(card)}</div>
-            <div class="rarity-divider"><span class="rarity-gem-holder">${renderGem(card.tier)}</span></div>
-            <div class="card-body">
-              ${card.category === 'unit' && kindleBadge ? kindleBadge : ''}
-              <p class="card-text">${card.rules}</p>
-              ${!kindleBadge && card.quip ? `<p class="card-flavor">${card.quip}</p>` : ''}
-            </div>
-            ${footerHtml}
-          </span>
-        </button>
-      `;
-    })
-    .join('');
-
-  els.playerHand.querySelectorAll('.hand-card').forEach((btn) => {
-    btn.addEventListener('click', () => handleHandCardClick(btn.dataset.handUid));
-    btn.addEventListener('mouseenter', () => {
-      if (btn.classList.contains('is-playable')) sound.hoverTick();
-    });
-  });
-}
-
-function renderAiHand() {
-  const count = ui.match.seat('rival').hand.length;
-  els.aiHandCount.textContent = `${count} in hand`;
-  const mid = (count - 1) / 2;
-  const cards = [];
-  for (let i = 0; i < count; i += 1) {
-    const offset = i - mid;
-    const angle = offset * -4.0;
-    const lift = Math.abs(offset) * 1.8;
-    cards.push(
-      `<div class="ai-card-back" style="--back-angle:${angle.toFixed(1)}deg;--back-lift:${lift.toFixed(1)}px" aria-hidden="true">
-         <div class="ai-card-inner"></div>
-       </div>`
-    );
-  }
-  els.aiHand.innerHTML = cards.join('');
-}
-
-function renderShiftPill() {
-  const shift = ui.match.activeShift;
-  els.table.dataset.weather = shift ? shift.weather : 'calm';
-  els.shiftPill.classList.remove('is-active', 'is-gust', 'is-blessing');
-
-  if (shift) {
-    els.shiftPill.classList.add('is-active');
-    if (shift.id === 'gust') els.shiftPill.classList.add('is-gust');
-    if (shift.id === 'blessing') els.shiftPill.classList.add('is-blessing');
-    els.shiftPillIcon.innerHTML = renderGlyph(shift.glyph, 13);
-    els.shiftPillText.textContent = `${shift.title}: ${shift.short}`;
-  } else {
-    const nextRound = ui.match.round < 3 ? 3 : ui.match.round % 2 === 0 ? ui.match.round + 1 : ui.match.round + 2;
-    els.shiftPillIcon.innerHTML = renderGlyph('ember', 12);
-    els.shiftPillText.textContent = `Next Hearth Shift: Turn ${nextRound}`;
-  }
-}
-
-function renderKindleGaugeAndRibbon(mode) {
-  const hero = ui.match.seat('hero');
-  const rival = ui.match.seat('rival');
-  const chain = hero.chainLevel;
-  const boardSuits = ui.match.activeElements('hero');
-  const hasPlayableKindle =
-    !ui.aiRunning &&
-    ui.match.turnOwner === 'hero' &&
-    hero.hand.some((c) => ui.match.legalPlayCheck('hero', c) && ui.match.previewChainLevel('hero', c) > 0);
-
-  if (els.boardSuitsRow) {
-    els.boardSuitsRow.innerHTML = boardSuits
-      .map((elKey) => {
-        const theme = ELEMENTS[elKey] || ELEMENTS.flame;
-        return `<span class="board-suit-pill" title="${theme.title} on board" style="--suit-border:${theme.rim}">${renderElementCrest(elKey, 11)}</span>`;
+          </button>
+        `;
       })
       .join('');
-  }
 
-  els.kindleGauge.classList.toggle('is-ignited', chain > 0);
-  if (chain >= RULES.chainLimit) {
-    els.playerKindle.textContent = 'Chain ×3 maxed (2 Burn)';
-    els.playerKindle.className = 'kindle-status-text is-ready';
-  } else if (chain > 0) {
-    els.playerKindle.textContent = hasPlayableKindle ? `Chain ×${chain} · match for ×${chain + 1}` : `Chain ×${chain} active`;
-    els.playerKindle.className = 'kindle-status-text is-ready';
-  } else if (hasPlayableKindle) {
-    els.playerKindle.textContent = 'Kindle ×1 ready in hand';
-    els.playerKindle.className = 'kindle-status-text is-ready';
-  } else if (boardSuits.length > 0) {
-    els.playerKindle.textContent = `Match ${boardSuits.map((id) => ELEMENTS[id].title).join(' / ')}`;
-    els.playerKindle.className = 'kindle-status-text';
-  } else {
-    els.playerKindle.textContent = 'Play a unit to seed suit';
-    els.playerKindle.className = 'kindle-status-text';
-  }
-
-  els.chainNodes.forEach((node, idx) => {
-    const tier = idx + 1;
-    node.classList.toggle('is-lit', chain >= tier);
-    node.classList.toggle('is-next', hasPlayableKindle && chain + 1 === tier);
-  });
-
-  if (mode) {
-    els.hintRibbon.hidden = true;
-    els.targetPrompt.hidden = false;
-    els.targetPrompt.textContent =
-      mode.kind === 'spell'
-        ? `Casting ${mode.card.name} — click a highlighted target (Esc cancels)`
-        : `Attacking with ${mode.unit.name} — click an enemy unit or Vesper (Esc cancels)`;
-  } else {
-    els.targetPrompt.hidden = true;
-    els.hintRibbon.hidden = false;
-    const step1Done = hero.field.length > 0;
-    const step2Done = chain >= 1;
-    const step3Done = chain >= 3;
-    const states = [
-      step1Done ? 'done' : 'active',
-      step2Done ? 'done' : step1Done ? 'active' : 'idle',
-      step3Done ? 'done' : step2Done ? 'active' : 'idle',
-    ];
-    els.hintSteps.forEach((el, idx) => {
-      if (!el) return;
-      el.classList.toggle('is-active', states[idx] === 'active');
-      el.classList.toggle('is-done', states[idx] === 'done');
+    node.querySelectorAll('.unit-btn').forEach((btn) => {
+      btn.addEventListener('click', () => this._clickUnit(btn.dataset.unitSide, btn.dataset.unitUid));
     });
   }
 
-  const activeChain = ui.match.turnOwner === 'hero' ? chain : rival.chainLevel;
-  if (activeChain > 0) {
-    els.arenaChainPill.hidden = false;
-    els.arenaChainText.textContent =
-      ui.match.turnOwner === 'hero' ? `Kindle Chain ×${activeChain}` : `Vesper Chain ×${activeChain}`;
-  } else {
-    els.arenaChainPill.hidden = true;
+  _paintHand() {
+    const hand = this.session.side('player').hand;
+    const mid = (hand.length - 1) / 2;
+
+    this.dom.playerHand.innerHTML = hand
+      .map((card, i) => {
+        const theme = SUIT_THEME[card.suit] || SUIT_THEME.flame;
+        const ok = !this.aiBusy && this.session.canPlay('player', card);
+        const picked = this.pickedHandUid === card.uid;
+        const chainTier = ok ? this.session.chainPreview('player', card) : 0;
+        const off = i - mid;
+        const ang = (off * 2.5).toFixed(1);
+        const drop = (off * off * 1.6).toFixed(1);
+        const bob = (i * 0.42).toFixed(2);
+        const keyTip = i < 5 ? `<kbd class="key-tip">${i + 1}</kbd>` : '';
+        const kindleTag = chainTier > 0 ? `<span class="kindle-tag">${uiGlyphSvg('ember', 10)}<span>Kindle ×${chainTier}</span></span>` : '';
+
+        const cls = [
+          'hand-btn',
+          card.rarity === 'rare' ? 'is-rare' : '',
+          ok ? 'is-playable' : 'is-locked',
+          picked ? 'is-picked' : '',
+          chainTier > 0 ? 'is-kindle' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
+        const foot =
+          card.kind === 'creature'
+            ? `<div class="c-stats">
+                 <span class="stat-box stat-atk">${uiGlyphSvg('sword', 12)}<span>${card.atk}</span></span>
+                 <span class="stat-box stat-hp">${uiGlyphSvg('heart', 12)}<span>${card.hp}</span></span>
+               </div>`
+            : `<div class="spell-foot"><span>${theme.name} Spell</span>${kindleTag}</div>`;
+
+        return `
+          <button type="button" class="${cls}" data-hand-uid="${card.uid}" style="--ang:${ang}deg;--drop:${drop}px;--bob:${bob}s;${suitVars(card.suit)}">
+            <span class="hand-face">
+              <span class="cost-orb" title="Ember cost">${card.cost}</span>
+              ${keyTip}
+              <div class="c-header">
+                <span class="c-name">${card.name}</span>
+                <span class="c-suit" title="${theme.name}">${suitIconSvg(card.suit, 12)}</span>
+              </div>
+              <div class="c-art">${cardPictureSvg(card)}</div>
+              <div class="c-gem-row"><span class="c-gem">${rarityIconSvg(card.rarity)}</span></div>
+              <div class="c-copy">
+                ${card.kind === 'creature' && kindleTag ? kindleTag : ''}
+                <p class="c-rules">${card.text}</p>
+                ${!kindleTag && card.flavor ? `<p class="c-flavor">${card.flavor}</p>` : ''}
+              </div>
+              ${foot}
+            </span>
+          </button>
+        `;
+      })
+      .join('');
+
+    this.dom.playerHand.querySelectorAll('.hand-btn').forEach((btn) => {
+      btn.addEventListener('click', () => this._clickHandCard(btn.dataset.handUid));
+      btn.addEventListener('mouseenter', () => {
+        if (btn.classList.contains('is-playable')) this.audio.playHover();
+      });
+    });
   }
 
-  if (rival.chainLevel > 0) {
-    els.aiChainChip.hidden = false;
-    els.aiChainChip.textContent = `Chain ×${rival.chainLevel}`;
-  } else {
-    els.aiChainChip.hidden = true;
-  }
-}
-
-function renderFuryBadge(el, sideState) {
-  if (!el) return;
-  el.classList.remove('is-ignited', 'is-spent');
-  if (sideState.furyQueued) {
-    el.textContent = 'Fury +2';
-    el.classList.add('is-ignited');
-  } else if (sideState.furyUsed) {
-    el.textContent = 'Fury used';
-    el.classList.add('is-spent');
-  } else {
-    el.textContent = 'Fury ≤9';
-  }
-}
-
-function renderVesperBubbleAndMood() {
-  const text = ui.match.tauntLine;
-  if (els.vesperTauntText && text && text !== ui.lastTaunt) {
-    const first = ui.lastTaunt === '';
-    ui.lastTaunt = text;
-    els.vesperTauntText.textContent = text;
-    els.vesperBubble.classList.remove('is-pop');
-    void els.vesperBubble.offsetWidth;
-    els.vesperBubble.classList.add('is-pop');
-    if (!first && ui.screen === 'playing') sound.tauntPip();
+  _paintRivalHand() {
+    const n = this.session.side('ai').hand.length;
+    this.dom.rivalHandLabel.textContent = `${n} in hand`;
+    const mid = (n - 1) / 2;
+    let html = '';
+    for (let i = 0; i < n; i += 1) {
+      const off = i - mid;
+      html += `<div class="back-slip" style="--ang:${(off * -4).toFixed(1)}deg;--lift:${(Math.abs(off) * 1.8).toFixed(1)}px" aria-hidden="true"><div class="back-frame"></div></div>`;
+    }
+    this.dom.rivalHand.innerHTML = html;
   }
 
-  const mood = ui.match.vesperMood || 'calm';
-  if (els.aiMedallion && mood !== ui.lastMood) {
-    ui.lastMood = mood;
-    els.aiMedallion.innerHTML = buildMedallionSvg('rival', mood);
-  }
-}
+  _paintShift() {
+    const shift = this.session.shift;
+    this.dom.stage.dataset.shift = shift ? shift.moodClass : 'calm';
+    this.dom.weatherPill.classList.remove('is-live', 'is-gust', 'is-glow');
 
-function renderEndScreen() {
-  const { match } = ui;
-  const won = match.victor === 'hero';
-  if (els.endVesperArt) {
-    els.endVesperArt.innerHTML = buildVesperPortrait(won ? 'singed' : 'smug');
-  }
-  if (els.endVesperQuote) {
-    els.endVesperQuote.textContent = `"${match.tauntLine}"`;
-  }
-  els.endKicker.textContent = won
-    ? match.metrics.heroFuryFired
-      ? 'Comeback Victory · Hearth Claimed'
-      : 'Victory · Hearth Claimed'
-    : 'Defeat · Hearth Held';
-  els.endTitle.textContent = won ? 'You extinguished Vesper' : 'Vesper kept the hearth';
-  els.endSubtitle.textContent = won
-    ? `Won on Turn ${match.round} with ${match.seat('hero').hp} HP remaining.`
-    : `Vesper prevailed on Turn ${match.round} with ${match.seat('rival').hp} HP left.`;
-
-  els.endStats.innerHTML = `
-    <div class="end-stat"><span class="end-stat-label">Turns played</span><span class="end-stat-value">${match.round}</span></div>
-    <div class="end-stat"><span class="end-stat-label">Best Kindle Chain</span><span class="end-stat-value">${match.metrics.heroPeakChain > 0 ? `×${match.metrics.heroPeakChain}` : '—'}</span></div>
-    <div class="end-stat"><span class="end-stat-label">Damage dealt</span><span class="end-stat-value">${match.metrics.heroDamage}</span></div>
-    <div class="end-stat"><span class="end-stat-label">Hearth Shifts</span><span class="end-stat-value">${match.metrics.shiftsTriggered}</span></div>
-  `;
-}
-
-function render() {
-  const { match } = ui;
-  const hero = match.seat('hero');
-  const rival = match.seat('rival');
-  const mode = getActiveTargetMode();
-
-  els.titleOverlay.hidden = ui.screen !== 'title';
-  els.endOverlay.hidden = ui.screen !== 'ended';
-  els.rulesModal.hidden = !ui.rulesOpen;
-  if (ui.screen === 'ended') renderEndScreen();
-
-  els.aiLife.textContent = String(rival.hp);
-  els.playerLife.textContent = String(hero.hp);
-  els.aiLifeBar.style.width = `${Math.max(0, Math.min(100, (rival.hp / RULES.baseHp) * 100))}%`;
-  els.playerLifeBar.style.width = `${Math.max(0, Math.min(100, (hero.hp / RULES.baseHp) * 100))}%`;
-  els.aiDeckCount.textContent = String(rival.drawPile.length);
-  els.playerDeckCount.textContent = String(hero.drawPile.length);
-
-  renderFuryBadge(els.aiFuryBadge, rival);
-  renderFuryBadge(els.playerFuryBadge, hero);
-  renderVesperBubbleAndMood();
-  renderShiftPill();
-
-  renderEmberPips(els.aiEmbers, rival.mana, rival.manaCap, true);
-  renderEmberPips(els.playerEmbers, hero.mana, hero.manaCap, false);
-  els.playerEmberText.textContent = `${hero.mana} / ${hero.manaCap}`;
-
-  renderKindleGaugeAndRibbon(mode);
-
-  const aiFaceTargetable = isTargetValid(mode, { kind: 'hero', seat: 'rival' });
-  els.aiPortrait.classList.toggle('is-targetable', aiFaceTargetable);
-  els.aiPortrait.disabled = !aiFaceTargetable;
-
-  const playerTurn = match.turnOwner === 'hero' && !ui.aiRunning && !match.victor;
-  els.turnBadge.textContent = `Turn ${match.round} · ${playerTurn ? 'Your turn' : "Vesper's turn"}`;
-  els.turnBadge.classList.toggle('is-rival', !playerTurn);
-  els.endTurnBtn.disabled = !playerTurn;
-
-  els.muteBtn.innerHTML = `${renderGlyph(sound.isMuted ? 'audioOff' : 'audioOn', 15)}<span>${sound.isMuted ? 'Muted' : 'Sound'}</span><kbd>M</kbd>`;
-
-  if (els.statusLine) els.statusLine.textContent = match.feedLine;
-  renderAiHand();
-  renderBoardLane(els.aiBoard, 'rival', mode);
-  renderBoardLane(els.playerBoard, 'hero', mode);
-  renderPlayerHand();
-}
-
-function handleKeyDown(event) {
-  if (event.repeat) return;
-  const key = event.key;
-
-  if (key === 'm' || key === 'M') {
-    sound.flipMute();
-    render();
-    return;
+    if (shift) {
+      this.dom.weatherPill.classList.add('is-live');
+      if (shift.key === 'gust') this.dom.weatherPill.classList.add('is-gust');
+      if (shift.key === 'glow') this.dom.weatherPill.classList.add('is-glow');
+      this.dom.weatherIcon.innerHTML = uiGlyphSvg(shift.icon, 13);
+      this.dom.weatherLabel.textContent = `${shift.label}: ${shift.summary}`;
+    } else {
+      const next = this.session.turn < 3 ? 3 : this.session.turn % 2 === 0 ? this.session.turn + 1 : this.session.turn + 2;
+      this.dom.weatherIcon.innerHTML = uiGlyphSvg('ember', 12);
+      this.dom.weatherLabel.textContent = `Next Hearth Shift: Turn ${next}`;
+    }
   }
 
-  if (key === 'Escape') {
-    if (ui.rulesOpen) {
-      ui.rulesOpen = false;
-      render();
+  _paintChainAndGuide(aim) {
+    const p = this.session.side('player');
+    const ai = this.session.side('ai');
+    const chain = p.chain;
+    const suits = this.session.boardSuits('player');
+    const canKindle =
+      !this.aiBusy &&
+      this.session.active === 'player' &&
+      p.hand.some((c) => this.session.canPlay('player', c) && this.session.chainPreview('player', c) > 0);
+
+    this.dom.playerSuits.innerHTML = suits
+      .map((s) => `<span class="suit-dot" title="${SUIT_THEME[s].name} on board" style="--c-border:${SUIT_THEME[s].border}">${suitIconSvg(s, 11)}</span>`)
+      .join('');
+
+    this.dom.chainMeter.classList.toggle('is-hot', chain > 0);
+    if (chain >= CONFIG.chainCap) {
+      this.dom.chainHint.textContent = 'Chain ×3 maxed (2 Burn)';
+      this.dom.chainHint.className = 'chain-hint is-ready';
+    } else if (chain > 0) {
+      this.dom.chainHint.textContent = canKindle ? `Chain ×${chain} · match for ×${chain + 1}` : `Chain ×${chain} active`;
+      this.dom.chainHint.className = 'chain-hint is-ready';
+    } else if (canKindle) {
+      this.dom.chainHint.textContent = 'Kindle ×1 ready in hand';
+      this.dom.chainHint.className = 'chain-hint is-ready';
+    } else if (suits.length > 0) {
+      this.dom.chainHint.textContent = `Match ${suits.map((s) => SUIT_THEME[s].name).join(' / ')}`;
+      this.dom.chainHint.className = 'chain-hint';
+    } else {
+      this.dom.chainHint.textContent = 'Play a unit to seed suit';
+      this.dom.chainHint.className = 'chain-hint';
+    }
+
+    this.dom.tiers.forEach((cell, idx) => {
+      const t = idx + 1;
+      cell.classList.toggle('is-on', chain >= t);
+      cell.classList.toggle('is-next', canKindle && chain + 1 === t);
+    });
+
+    if (aim) {
+      this.dom.guideStrip.hidden = true;
+      this.dom.aimBanner.hidden = false;
+      this.dom.aimBanner.textContent =
+        aim.mode === 'spell'
+          ? `Casting ${aim.card.name} — click a highlighted target (Esc cancels)`
+          : `Attacking with ${aim.unit.name} — click an enemy unit or Vesper (Esc cancels)`;
+    } else {
+      this.dom.aimBanner.hidden = true;
+      this.dom.guideStrip.hidden = false;
+      const s1 = p.board.length > 0;
+      const s2 = chain >= 1;
+      const s3 = chain >= 3;
+      const statuses = [s1 ? 'ok' : 'now', s2 ? 'ok' : s1 ? 'now' : 'wait', s3 ? 'ok' : s2 ? 'now' : 'wait'];
+      this.dom.steps.forEach((node, idx) => {
+        node.classList.toggle('is-now', statuses[idx] === 'now');
+        node.classList.toggle('is-ok', statuses[idx] === 'ok');
+      });
+    }
+
+    const activeChain = this.session.active === 'player' ? chain : ai.chain;
+    this.dom.activeChain.hidden = activeChain <= 0;
+    if (activeChain > 0) {
+      this.dom.activeChainLabel.textContent =
+        this.session.active === 'player' ? `Kindle Chain ×${activeChain}` : `Vesper Chain ×${activeChain}`;
+    }
+
+    this.dom.rivalChain.hidden = ai.chain <= 0;
+    if (ai.chain > 0) this.dom.rivalChain.textContent = `Chain ×${ai.chain}`;
+  }
+
+  _paintFury(node, sideData) {
+    node.classList.remove('is-hot', 'is-used');
+    if (sideData.furyPending) {
+      node.textContent = 'Fury +2';
+      node.classList.add('is-hot');
+    } else if (sideData.furyTriggered) {
+      node.textContent = 'Fury used';
+      node.classList.add('is-used');
+    } else {
+      node.textContent = 'Fury ≤9';
+    }
+  }
+
+  _paintEndModal() {
+    const won = this.session.winner === 'player';
+    this.dom.endPortrait.innerHTML = vesperPortraitSvg(won ? 'singed' : 'smug');
+    this.dom.endQuote.textContent = `"${this.session.quip}"`;
+    this.dom.endKicker.textContent = won
+      ? this.session.stats.playerFury
+        ? 'Comeback Victory · Hearth Claimed'
+        : 'Victory · Hearth Claimed'
+      : 'Defeat · Hearth Held';
+    this.dom.endHeading.textContent = won ? 'You extinguished Vesper' : 'Vesper kept the hearth';
+    this.dom.endLead.textContent = won
+      ? `Won on Turn ${this.session.turn} with ${this.session.side('player').hp} HP remaining.`
+      : `Vesper prevailed on Turn ${this.session.turn} with ${this.session.side('ai').hp} HP left.`;
+
+    this.dom.endMetrics.innerHTML = `
+      <div class="metric-tile"><span class="metric-k">Turns played</span><span class="metric-v">${this.session.turn}</span></div>
+      <div class="metric-tile"><span class="metric-k">Best Kindle Chain</span><span class="metric-v">${this.session.stats.bestChain > 0 ? `×${this.session.stats.bestChain}` : '—'}</span></div>
+      <div class="metric-tile"><span class="metric-k">Damage dealt</span><span class="metric-v">${this.session.stats.damageDealt}</span></div>
+      <div class="metric-tile"><span class="metric-k">Hearth Shifts</span><span class="metric-v">${this.session.stats.shiftsSeen}</span></div>
+    `;
+  }
+
+  paint() {
+    const p = this.session.side('player');
+    const ai = this.session.side('ai');
+    const aim = this._aimContext();
+
+    this.dom.titleScreen.hidden = this.view !== 'title';
+    this.dom.endScreen.hidden = this.view !== 'end';
+    this.dom.rulesScreen.hidden = !this.rulesOpen;
+    if (this.view === 'end') this._paintEndModal();
+
+    this.dom.rivalHp.textContent = String(ai.hp);
+    this.dom.playerHp.textContent = String(p.hp);
+    this.dom.rivalHpBar.style.width = `${Math.max(0, Math.min(100, (ai.hp / CONFIG.startHp) * 100))}%`;
+    this.dom.playerHpBar.style.width = `${Math.max(0, Math.min(100, (p.hp / CONFIG.startHp) * 100))}%`;
+    this.dom.rivalDeck.textContent = String(ai.deck.length);
+    this.dom.playerDeck.textContent = String(p.deck.length);
+
+    this._paintFury(this.dom.rivalFury, ai);
+    this._paintFury(this.dom.playerFury, p);
+
+    if (this.session.quip !== this.prevQuip) {
+      const initial = this.prevQuip === '';
+      this.prevQuip = this.session.quip;
+      this.dom.speechCopy.textContent = this.session.quip;
+      this.dom.speechBox.classList.remove('fx-pop');
+      void this.dom.speechBox.offsetWidth;
+      this.dom.speechBox.classList.add('fx-pop');
+      if (!initial && this.view === 'play') this.audio.playTaunt();
+    }
+
+    if (this.session.mood !== this.prevMood) {
+      this.prevMood = this.session.mood;
+      this.dom.rivalAvatar.innerHTML = duelistMedallionSvg('rival', this.session.mood);
+    }
+
+    this._paintShift();
+    this._renderPips(this.dom.rivalEmbers, ai.embers, ai.maxEmbers, true);
+    this._renderPips(this.dom.playerEmbers, p.embers, p.maxEmbers, false);
+    this.dom.playerEmberNum.textContent = `${p.embers} / ${p.maxEmbers}`;
+
+    this._paintChainAndGuide(aim);
+
+    const canHitFace = this._isTargetAllowed(aim, { kind: 'face', side: 'ai' });
+    this.dom.rivalPlate.classList.toggle('is-aimable', canHitFace);
+    this.dom.rivalPlate.disabled = !canHitFace;
+
+    const myTurn = this.session.active === 'player' && !this.aiBusy && !this.session.winner;
+    this.dom.turnPill.textContent = `Turn ${this.session.turn} · ${myTurn ? 'Your turn' : "Vesper's turn"}`;
+    this.dom.turnPill.classList.toggle('is-ai', !myTurn);
+    this.dom.btnEndTurn.disabled = !myTurn;
+
+    this.dom.btnMute.innerHTML = `${uiGlyphSvg(this.audio.muted ? 'soundOff' : 'soundOn', 15)}<span>${this.audio.muted ? 'Muted' : 'Sound'}</span><kbd>M</kbd>`;
+    this.dom.feedLine.textContent = this.session.statusText;
+
+    this._paintRivalHand();
+    this._paintLane(this.dom.rivalLane, 'ai', aim);
+    this._paintLane(this.dom.playerLane, 'player', aim);
+    this._paintHand();
+  }
+
+  _onKeyDown(ev) {
+    if (ev.repeat) return;
+    const k = ev.key;
+    if (k === 'm' || k === 'M') {
+      this.audio.toggle();
+      this.paint();
       return;
     }
-    if (ui.selectedHandId || ui.selectedAttackerId) {
-      clearSelection();
-      render();
+    if (k === 'Escape') {
+      if (this.rulesOpen) {
+        this.rulesOpen = false;
+        this.paint();
+      } else if (this.pickedHandUid || this.pickedUnitUid) {
+        this._dropSelection();
+        this.paint();
+      }
+      return;
     }
-    return;
+    if ((this.view === 'title' || this.view === 'end') && (k === 'Enter' || k === ' ')) {
+      ev.preventDefault();
+      this.startMatch();
+      return;
+    }
+    if (this.view !== 'play' || this.rulesOpen) return;
+    if (k === 'Enter') {
+      ev.preventDefault();
+      this._endPlayerTurn();
+      return;
+    }
+    if (/^[1-5]$/.test(k)) {
+      const card = this.session.side('player').hand[Number(k) - 1];
+      if (card) this._clickHandCard(card.uid);
+    }
   }
 
-  if ((ui.screen === 'title' || ui.screen === 'ended') && (key === 'Enter' || key === ' ')) {
-    event.preventDefault();
-    startNewMatch();
-    return;
-  }
-
-  if (ui.screen !== 'playing' || ui.rulesOpen) return;
-
-  if (key === 'Enter') {
-    event.preventDefault();
-    handleEndTurn();
-    return;
-  }
-
-  if (/^[1-5]$/.test(key)) {
-    const idx = Number(key) - 1;
-    const card = ui.match.seat('hero').hand[idx];
-    if (card) handleHandCardClick(card.instanceId);
+  _attachListeners() {
+    this.dom.btnPlay.addEventListener('click', () => this.startMatch());
+    this.dom.btnRematch.addEventListener('click', () => this.startMatch());
+    this.dom.btnReset.addEventListener('click', () => this.startMatch());
+    this.dom.btnEndTurn.addEventListener('click', () => this._endPlayerTurn());
+    this.dom.rivalPlate.addEventListener('click', () => this._clickFace('ai'));
+    this.dom.btnMute.addEventListener('click', () => {
+      this.audio.toggle();
+      this.paint();
+    });
+    this.dom.btnRules.addEventListener('click', () => {
+      this.rulesOpen = !this.rulesOpen;
+      this.paint();
+    });
+    this.dom.btnCloseRules.addEventListener('click', () => {
+      this.rulesOpen = false;
+      this.paint();
+    });
+    this.dom.rulesScreen.addEventListener('click', (ev) => {
+      if (ev.target === this.dom.rulesScreen) {
+        this.rulesOpen = false;
+        this.paint();
+      }
+    });
+    this.dom.stage.addEventListener('click', (ev) => {
+      if (!this.pickedHandUid && !this.pickedUnitUid) return;
+      if (ev.target.closest('button')) return;
+      this._dropSelection();
+      this.paint();
+    });
+    window.addEventListener('keydown', (ev) => this._onKeyDown(ev));
   }
 }
 
-function init() {
-  cacheElements();
-  if (els.playerMedallion) els.playerMedallion.innerHTML = buildMedallionSvg('hero');
-  if (els.aiMedallion) els.aiMedallion.innerHTML = buildMedallionSvg('rival', 'calm');
-  initAmbientEmbers();
-  initParallax();
-  renderTitleShowcase();
-
-  els.playBtn.addEventListener('click', () => startNewMatch());
-  els.rematchBtn.addEventListener('click', () => startNewMatch());
-  els.newGameBtn.addEventListener('click', () => startNewMatch());
-  els.endTurnBtn.addEventListener('click', handleEndTurn);
-  els.aiPortrait.addEventListener('click', () => handleHeroFaceClick('rival'));
-  els.muteBtn.addEventListener('click', () => {
-    sound.flipMute();
-    render();
-  });
-  els.rulesBtn.addEventListener('click', () => {
-    ui.rulesOpen = !ui.rulesOpen;
-    render();
-  });
-  els.closeRulesBtn.addEventListener('click', () => {
-    ui.rulesOpen = false;
-    render();
-  });
-  els.rulesModal.addEventListener('click', (e) => {
-    if (e.target === els.rulesModal) {
-      ui.rulesOpen = false;
-      render();
-    }
-  });
-  els.table.addEventListener('click', (e) => {
-    if (!ui.selectedHandId && !ui.selectedAttackerId) return;
-    if (e.target.closest('button')) return;
-    clearSelection();
-    render();
-  });
-
-  window.addEventListener('keydown', handleKeyDown);
-  render();
-}
-
-init();
+new EmberDuelController();

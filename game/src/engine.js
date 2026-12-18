@@ -1,918 +1,865 @@
 /**
- * Ember Duel v4 — Match state machine, Kindle Chain rules, Hearth Fury comeback,
- * Hearth Shift rhythm events, rich Vesper banter & moods, and chain-aware rival AI.
+ * Ember Duel — Turn-based card duel engine:
+ * Kindle Chains (x1 -> x3), symmetric Hearth Shifts, Hearth Fury comebacks,
+ * dynamic Vesper commentary + reactive moods, and chain-aware opponent AI.
  */
 
-import { DECK_SPECS, ELEMENTS } from './cards.js';
+import { CARD_ROSTER, SUIT_THEME } from './cards.js';
 
-export const RULES = Object.freeze({
-  baseHp: 20,
-  startMana: 3,
-  manaCeiling: 6,
-  fieldLimit: 4,
-  handLimit: 7,
-  openingDraw: 5,
-  chainLimit: 3,
-  furyThreshold: 9,
+export const CONFIG = Object.freeze({
+  startHp: 20,
+  startEmbers: 3,
+  maxEmbers: 6,
+  boardCap: 4,
+  handCap: 7,
+  openingCards: 5,
+  chainCap: 3,
+  furyHp: 9,
 });
 
-export const HEARTH_SHIFTS = Object.freeze({
+export const SHIFTS = Object.freeze({
   surge: {
-    id: 'surge',
-    title: 'Ember Surge',
-    short: '+1 Ember this round',
+    key: 'surge',
+    label: 'Ember Surge',
+    summary: '+1 Ember this round',
     kicker: 'Hearth Shift · Draft',
-    banner: 'EMBER SURGE · +1 EMBER EACH TURN',
-    glyph: 'ember',
-    weather: 'surge',
+    headline: 'EMBER SURGE · +1 EMBER EACH TURN',
+    icon: 'ember',
+    moodClass: 'surge',
   },
   gust: {
-    id: 'gust',
-    title: 'Cinder Gust',
-    short: '1st unit gets Swift (+1 ATK if Swift)',
+    key: 'gust',
+    label: 'Cinder Gust',
+    summary: '1st unit gets Swift (+1 ATK if Swift)',
     kicker: 'Hearth Shift · Wind',
-    banner: 'CINDER GUST · FIRST UNIT GAINS SWIFT',
-    glyph: 'gust',
-    weather: 'gust',
+    headline: 'CINDER GUST · FIRST UNIT GAINS SWIFT',
+    icon: 'wind',
+    moodClass: 'gust',
   },
-  blessing: {
-    id: 'blessing',
-    title: 'Hearth Glow',
-    short: 'Heal +2 HP & 1st Kindle +1 ATK',
+  glow: {
+    key: 'glow',
+    label: 'Hearth Glow',
+    summary: 'Heal +2 HP & 1st Kindle +1 ATK',
     kicker: 'Hearth Shift · Warmth',
-    banner: 'HEARTH GLOW · +2 HP & KINDLE SPARK',
-    glyph: 'sparkle',
-    weather: 'blessing',
+    headline: 'HEARTH GLOW · +2 HP & KINDLE SPARK',
+    icon: 'star',
+    moodClass: 'glow',
   },
 });
 
-const SHIFT_CYCLE = ['surge', 'gust', 'blessing'];
+const SHIFT_ORDER = ['surge', 'gust', 'glow'];
 
-const BANTER = Object.freeze({
-  intro: [
+const VESPER_QUIPS = Object.freeze({
+  open: [
     'Pull up a stool. Let us see if your sparks survive the hearth.',
     'Fresh challenger? Good. The kettle was getting bored.',
     'Match your suits or lose your boots. Your move, apprentice.',
   ],
-  heroChain1: [
+  pChain1: [
     'Cute spark. You will need hotter coals than that.',
     'A match on the felt? Someone actually read the coasters.',
-    'One refund does not make you a Hearth-Keeper, friend.',
+    'One Ember refund does not make you a Hearth-Keeper, friend.',
   ],
-  heroChain2: [
+  pChain2: [
     'Hmph. Double kindle — mind my embroidered felt.',
     'Two in a row? Careful, you might singe your sleeves.',
-    'Alright, steady hands. Do not expect a third without a fight.',
+    'Steady hands. Do not expect a third without a fight.',
   ],
-  heroChain3: [
+  pChain3: [
     'By the kiln! Who taught you to stack a triple chain?!',
     'Ouch — alright, alright, that actually scorched my favorite hood!',
     'Triple Kindle?! My eyebrows just filed a formal complaint!',
   ],
-  rivalChain: [
+  aiChain: [
     'Watch closely, apprentice — THAT is a Kindle Chain!',
     'Suit to suit, spark to flame. Take notes.',
     'The hearth always answers its keeper.',
   ],
-  rivalChain3: [
+  aiChain3: [
     'Triple chain! Smell that? Pure kiln-grade mastery.',
     'Boom! Three matched suits — feel the chimney roar!',
   ],
-  heroFury: [
+  pFury: [
     'Oh, you found the last coal... clever comeback.',
     'Hearth Fury already? Now this duel finally has teeth!',
     'Down to single digits and glowing brighter? Respect.',
   ],
-  rivalFury: [
+  aiFury: [
     'You pushed too hard — feel the Hearth Fury!',
     'Cornered embers burn twice as bright!',
     'Fine, gloves off. Let us stoke the whole stove!',
   ],
-  heavyBlow: [
+  bigHit: [
     'Steady now — that rattled the brass!',
     'A heavy swing! My teacup just jumped two inches.',
     'Oof! Who invited a battering ram to a card table?',
   ],
-  rivalDanger: [
+  aiLow: [
     'Seven coals left and I am still smiling... mostly.',
     'Do not celebrate until the hearth goes cold!',
     'Low HP just means better dramatic lighting for my comeback.',
   ],
-  heroDanger: [
+  pLow: [
     'Your lantern is flickering. One more push!',
     'Careful — the smoke is winning on your side of the felt.',
     'Holding on by a matchstick, are we?',
   ],
-  wardWall: [
+  wardUp: [
     'Hiding behind a Ward? Sensible... and mildly annoying.',
     'A proper shield on the felt. Let us see how long it holds.',
   ],
-  crowdedFelt: [
+  fullRow: [
     'Four creatures already? You are crowding my coasters!',
     'Full house on your side — mind the elbows!',
   ],
-  hearthSurge: [
+  shiftSurge: [
     'Chimney draft! Extra Ember for both of us — spend it fast!',
     'Ember Surge! The stove just threw free coals onto the felt.',
   ],
-  cinderGust: [
+  shiftGust: [
     'Cinder Gust! First creature out rides the hot wind straight in!',
     'Feel that breeze? Even a sleepy golem gets Swift in a gust.',
   ],
-  hearthBlessing: [
+  shiftGlow: [
     'Warm kettle break — +2 HP each, and first Kindle packs extra punch.',
     'Hearth Glow! Catch your breath before I light the next chain.',
   ],
-  heroComeback: [
-    'From Hearth Fury straight to my crown?! Alright, take the kettle — you earned it!',
+  comebackWin: [
+    'From Hearth Fury straight to my crown?! Take the kettle — you earned it!',
     'You crawled back from the brink and extinguished me! Best duel all winter.',
   ],
-  heroWon: [
+  pWin: [
     'Alright, alright — you earned the kettle tonight. Rematch before the coals cool?',
     'Singed my best hood AND beat my chain. Pull up a chair, new Hearth-Keeper.',
   ],
-  rivalWon: [
+  aiWin: [
     'Warm tea for the loser? Try matching suits on turn two next round.',
     'The hearth stays mine! Shuffle up and prove that was a warm-up.',
   ],
 });
 
-function makePrng(seedValue) {
-  let cursor = (seedValue >>> 0) || 1;
+function createRng(seed) {
+  let state = (seed >>> 0) || 1;
   return () => {
-    cursor = (cursor + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(cursor ^ (cursor >>> 15), 1 | cursor);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-function fisherYates(list, rand) {
-  const copy = list.slice();
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const pick = Math.floor(rand() * (i + 1));
-    [copy[i], copy[pick]] = [copy[pick], copy[i]];
+function shuffleCards(arr, rng) {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
   }
-  return copy;
+  return out;
 }
 
-export function elementsResonate(a, b) {
+export function suitsMatch(a, b) {
   return a === b || a === 'wild' || b === 'wild';
 }
 
-export function rivalOf(seat) {
-  return seat === 'hero' ? 'rival' : 'hero';
+export function opponentOf(side) {
+  return side === 'player' ? 'ai' : 'player';
 }
 
-function hydrateCard(spec, instanceId) {
+function makeCardInstance(spec, uid) {
   return {
-    instanceId,
+    uid,
     id: spec.id,
     name: spec.name,
-    element: spec.element,
-    tier: spec.tier,
-    category: spec.category,
+    suit: spec.suit,
+    rarity: spec.rarity,
+    kind: spec.kind,
     cost: spec.cost,
-    power: spec.power,
-    health: spec.health,
-    maxHealth: spec.health,
-    flags: spec.flags.slice(),
-    trigger: spec.trigger ? { ...spec.trigger } : null,
-    spell: spec.spell ? { ...spec.spell } : null,
-    rules: spec.rules,
-    quip: spec.quip,
-    motif: spec.motif,
-    ready: false,
-    fresh: false,
+    atk: spec.atk,
+    hp: spec.hp,
+    maxHp: spec.hp,
+    traits: spec.traits.slice(),
+    onPlay: spec.onPlay ? { ...spec.onPlay } : null,
+    cast: spec.cast ? { ...spec.cast } : null,
+    text: spec.text,
+    flavor: spec.flavor,
+    art: spec.art,
+    canAttack: false,
+    justPlayed: false,
   };
 }
 
-function assembleDrawPile(rand, allocId) {
-  const raw = fisherYates(DECK_SPECS, rand).map((spec) => hydrateCard(spec, allocId()));
-  const openers = [];
-  const remainder = [];
+function buildCurvedDeck(rng, nextUid) {
+  const pool = shuffleCards(CARD_ROSTER, rng).map((spec) => makeCardInstance(spec, nextUid()));
+  const early = [];
+  const rest = [];
 
-  for (const card of raw) {
-    if (card.category === 'unit' && card.cost <= 2 && openers.length < 2) {
-      openers.push(card);
+  for (const card of pool) {
+    if (card.kind === 'creature' && card.cost <= 2 && early.length < 2) {
+      early.push(card);
     } else {
-      remainder.push(card);
+      rest.push(card);
     }
   }
 
-  const anchorElement = openers[0]?.element;
-  if (anchorElement) {
-    const matchPos = remainder.findIndex((c) => c.cost <= 2 && elementsResonate(c.element, anchorElement));
-    if (matchPos > 0) {
-      const [paired] = remainder.splice(matchPos, 1);
-      remainder.unshift(paired);
+  const leadSuit = early[0]?.suit;
+  if (leadSuit) {
+    const idx = rest.findIndex((c) => c.cost <= 2 && suitsMatch(c.suit, leadSuit));
+    if (idx > 0) {
+      const [match] = rest.splice(idx, 1);
+      rest.unshift(match);
     }
   }
 
-  return [...openers, ...remainder];
+  return [...early, ...rest];
 }
 
-function createDuelist(label, pile) {
+function initSide(name, deck) {
   return {
-    label,
-    hp: RULES.baseHp,
-    hpCap: RULES.baseHp,
-    mana: RULES.startMana,
-    manaCap: RULES.startMana,
-    chainLevel: 0,
-    furyUsed: false,
-    furyQueued: false,
-    exhaustion: 0,
-    shiftUnitUsed: false,
-    shiftKindleUsed: false,
-    drawPile: pile,
+    name,
+    hp: CONFIG.startHp,
+    maxHp: CONFIG.startHp,
+    embers: CONFIG.startEmbers,
+    maxEmbers: CONFIG.startEmbers,
+    chain: 0,
+    furyTriggered: false,
+    furyPending: false,
+    fatigue: 0,
+    gustUsed: false,
+    glowKindleUsed: false,
+    deck,
     hand: [],
-    field: [],
+    board: [],
   };
 }
 
-export class HearthMatch {
+export class DuelSession {
   constructor({ seed = Date.now() } = {}) {
     this.seed = seed;
-    this.rand = makePrng(seed);
-    let seq = 1;
-    const allocId = () => `u${seq++}`;
+    this.rng = createRng(seed);
+    let uidSeq = 1;
+    const nextUid = () => `c${uidSeq++}`;
 
-    this.round = 1;
-    this.turnOwner = 'hero';
-    this.victor = null;
-    this.activeShift = null;
-    this.vesperMood = 'calm'; // 'calm' | 'smug' | 'shocked' | 'fury'
-    this.feedLine = 'Play a glowing card to seed a suit on the felt.';
-    this.tauntLine = this.#pickLine('intro');
+    this.turn = 1;
+    this.active = 'player';
+    this.winner = null;
+    this.shift = null;
+    this.mood = 'calm';
+    this.statusText = 'Play a glowing card to seed a suit on the felt.';
+    this.quip = this._pickQuip('open');
 
-    this.metrics = {
-      heroPlayed: 0,
-      heroDamage: 0,
-      foesDefeated: 0,
-      heroChains: 0,
-      heroPeakChain: 0,
-      rivalChains: 0,
-      rivalPeakChain: 0,
-      heroFuryFired: false,
-      rivalFuryFired: false,
-      shiftsTriggered: 0,
+    this.stats = {
+      cardsPlayed: 0,
+      damageDealt: 0,
+      unitsDefeated: 0,
+      playerChains: 0,
+      bestChain: 0,
+      aiChains: 0,
+      aiBestChain: 0,
+      playerFury: false,
+      aiFury: false,
+      shiftsSeen: 0,
     };
 
-    this.roster = {
-      hero: createDuelist('You', assembleDrawPile(this.rand, allocId)),
-      rival: createDuelist('Vesper', assembleDrawPile(this.rand, allocId)),
+    this.sides = {
+      player: initSide('You', buildCurvedDeck(this.rng, nextUid)),
+      ai: initSide('Vesper', buildCurvedDeck(this.rng, nextUid)),
     };
 
-    for (let i = 0; i < RULES.openingDraw; i += 1) {
-      this.pullCard('hero');
-      this.pullCard('rival');
+    for (let i = 0; i < CONFIG.openingCards; i += 1) {
+      this.draw('player');
+      this.draw('ai');
     }
   }
 
-  #pickLine(bucket) {
-    const pool = BANTER[bucket];
-    if (!pool || pool.length === 0) return this.tauntLine;
-    return pool[Math.floor(this.rand() * pool.length)];
+  _pickQuip(bucket) {
+    const lines = VESPER_QUIPS[bucket];
+    if (!lines || lines.length === 0) return this.quip;
+    return lines[Math.floor(this.rng() * lines.length)];
   }
 
-  #setVesperReaction(bucket, mood = null) {
-    this.tauntLine = this.#pickLine(bucket);
-    if (mood) {
-      this.vesperMood = mood;
-    } else if (this.roster.rival.furyUsed && this.roster.rival.hp <= RULES.furyThreshold) {
-      this.vesperMood = 'fury';
+  _react(bucket, nextMood = null) {
+    this.quip = this._pickQuip(bucket);
+    if (nextMood) {
+      this.mood = nextMood;
+    } else if (this.sides.ai.furyTriggered && this.sides.ai.hp <= CONFIG.furyHp) {
+      this.mood = 'fury';
     }
   }
 
-  seat(who) {
-    return this.roster[who];
+  side(key) {
+    return this.sides[key];
   }
 
-  activeElements(who) {
-    return [...new Set(this.roster[who].field.map((unit) => unit.element))];
+  boardSuits(key) {
+    return [...new Set(this.sides[key].board.map((u) => u.suit))];
   }
 
-  previewChainLevel(who, card) {
-    const side = this.roster[who];
-    if (side.chainLevel >= RULES.chainLimit || side.field.length === 0) return 0;
-    const resonated = side.field.some((ally) => elementsResonate(ally.element, card.element));
-    return resonated ? side.chainLevel + 1 : 0;
+  chainPreview(key, card) {
+    const s = this.sides[key];
+    if (s.chain >= CONFIG.chainCap || s.board.length === 0) return 0;
+    return s.board.some((ally) => suitsMatch(ally.suit, card.suit)) ? s.chain + 1 : 0;
   }
 
-  legalPlayCheck(who, card) {
-    if (this.victor || this.turnOwner !== who) return false;
-    const side = this.roster[who];
-    if (card.cost > side.mana) return false;
-    if (card.category === 'unit') return side.field.length < RULES.fieldLimit;
-    if (card.spell) {
-      if (card.spell.op === 'bolsterUnit' || card.spell.op === 'bolsterAndPing') {
-        return side.field.length > 0;
-      }
-      if (card.spell.op === 'sweepBoard') {
-        return this.roster[rivalOf(who)].field.length > 0;
-      }
+  canPlay(key, card) {
+    if (this.winner || this.active !== key) return false;
+    const s = this.sides[key];
+    if (card.cost > s.embers) return false;
+    if (card.kind === 'creature') return s.board.length < CONFIG.boardCap;
+    if (card.cast) {
+      if (card.cast.type === 'buff' || card.cast.type === 'buffPing') return s.board.length > 0;
+      if (card.cast.type === 'sweep') return this.sides[opponentOf(key)].board.length > 0;
     }
     return true;
   }
 
-  enumerateSpellTargets(who, card) {
-    if (card.category !== 'spell' || !card.spell) return null;
-    const foe = rivalOf(who);
-    if (card.spell.op === 'blastAny') {
+  spellTargets(key, card) {
+    if (card.kind !== 'spell' || !card.cast) return null;
+    const foe = opponentOf(key);
+    if (card.cast.type === 'blast') {
       return [
-        { kind: 'hero', seat: foe },
-        ...this.roster[foe].field.map((u) => ({ kind: 'unit', seat: foe, instanceId: u.instanceId })),
+        { kind: 'face', side: foe },
+        ...this.sides[foe].board.map((u) => ({ kind: 'unit', side: foe, uid: u.uid })),
       ];
     }
-    if (card.spell.op === 'bolsterUnit' || card.spell.op === 'bolsterAndPing') {
-      return this.roster[who].field.map((u) => ({ kind: 'unit', seat: who, instanceId: u.instanceId }));
+    if (card.cast.type === 'buff' || card.cast.type === 'buffPing') {
+      return this.sides[key].board.map((u) => ({ kind: 'unit', side: key, uid: u.uid }));
     }
     return null;
   }
 
-  enumerateStrikeTargets(who) {
-    const foe = rivalOf(who);
-    const defenders = this.roster[foe].field;
-    const wardens = defenders.filter((u) => u.flags.includes('ward'));
-    if (wardens.length > 0) {
-      return wardens.map((u) => ({ kind: 'unit', seat: foe, instanceId: u.instanceId }));
+  attackTargets(key) {
+    const foe = opponentOf(key);
+    const enemyUnits = this.sides[foe].board;
+    const wards = enemyUnits.filter((u) => u.traits.includes('ward'));
+    if (wards.length > 0) {
+      return wards.map((u) => ({ kind: 'unit', side: foe, uid: u.uid }));
     }
     return [
-      { kind: 'hero', seat: foe },
-      ...defenders.map((u) => ({ kind: 'unit', seat: foe, instanceId: u.instanceId })),
+      { kind: 'face', side: foe },
+      ...enemyUnits.map((u) => ({ kind: 'unit', side: foe, uid: u.uid })),
     ];
   }
 
-  unitCanStrike(who, unit) {
-    return !this.victor && this.turnOwner === who && unit.ready && unit.power > 0;
+  canStrike(key, unit) {
+    return !this.winner && this.active === key && unit.canAttack && unit.atk > 0;
   }
 
-  pullCard(who, log = null) {
-    const side = this.roster[who];
-    if (side.drawPile.length === 0) {
-      if (log) {
-        side.exhaustion += 1;
-        this.#damageHero(who, side.exhaustion, log);
-        log.push({ kind: 'exhaustion', seat: who, amount: side.exhaustion });
+  draw(key, events = null) {
+    const s = this.sides[key];
+    if (s.deck.length === 0) {
+      if (events) {
+        s.fatigue += 1;
+        this._hitFace(key, s.fatigue, events);
+        events.push({ type: 'fatigue', side: key, amount: s.fatigue });
       }
       return null;
     }
-    if (side.hand.length >= RULES.handLimit) return null;
-    const card = side.drawPile.shift();
-    side.hand.push(card);
+    if (s.hand.length >= CONFIG.handCap) return null;
+    const card = s.deck.shift();
+    s.hand.push(card);
     return card;
   }
 
-  #checkOutcome(log) {
-    if (this.victor) return;
-    if (this.roster.rival.hp <= 0) {
-      this.roster.rival.hp = 0;
-      this.victor = 'hero';
-      const comeback = this.metrics.heroFuryFired;
-      this.#setVesperReaction(comeback ? 'heroComeback' : 'heroWon', 'shocked');
-      log.push({ kind: 'match-end', victor: 'hero', comeback });
-    } else if (this.roster.hero.hp <= 0) {
-      this.roster.hero.hp = 0;
-      this.victor = 'rival';
-      this.#setVesperReaction('rivalWon', 'smug');
-      log.push({ kind: 'match-end', victor: 'rival', comeback: false });
+  _checkVictory(events) {
+    if (this.winner) return;
+    if (this.sides.ai.hp <= 0) {
+      this.sides.ai.hp = 0;
+      this.winner = 'player';
+      const comeback = this.stats.playerFury;
+      this._react(comeback ? 'comebackWin' : 'pWin', 'shocked');
+      events.push({ type: 'game-over', winner: 'player', comeback });
+    } else if (this.sides.player.hp <= 0) {
+      this.sides.player.hp = 0;
+      this.winner = 'ai';
+      this._react('aiWin', 'smug');
+      events.push({ type: 'game-over', winner: 'ai', comeback: false });
     }
   }
 
-  #checkHearthFury(who, log) {
-    if (this.victor) return;
-    const side = this.roster[who];
-    if (side.furyUsed || side.hp <= 0 || side.hp > RULES.furyThreshold) return;
+  _checkFury(key, events) {
+    if (this.winner) return;
+    const s = this.sides[key];
+    if (s.furyTriggered || s.hp <= 0 || s.hp > CONFIG.furyHp) return;
+    s.furyTriggered = true;
+    if (key === 'player') this.stats.playerFury = true;
+    else this.stats.aiFury = true;
 
-    side.furyUsed = true;
-    if (who === 'hero') this.metrics.heroFuryFired = true;
-    else this.metrics.rivalFuryFired = true;
+    const drawn = this.draw(key);
+    if (drawn) events.push({ type: 'draw', side: key, card: drawn });
 
-    const card = this.pullCard(who);
-    if (card) log.push({ kind: 'card-drawn', seat: who, card });
-
-    if (this.turnOwner === who) {
-      side.mana = Math.min(RULES.manaCeiling + 3, side.mana + 2);
+    if (this.active === key) {
+      s.embers = Math.min(CONFIG.maxEmbers + 3, s.embers + 2);
     } else {
-      side.furyQueued = true;
+      s.furyPending = true;
     }
 
-    this.#setVesperReaction(who === 'hero' ? 'heroFury' : 'rivalFury', who === 'rival' ? 'fury' : 'shocked');
-    log.push({ kind: 'fury-ignited', seat: who });
+    this._react(key === 'player' ? 'pFury' : 'aiFury', key === 'ai' ? 'fury' : 'shocked');
+    events.push({ type: 'fury', side: key });
   }
 
-  #damageHero(targetSeat, amount, log) {
-    const victim = this.roster[targetSeat];
+  _hitFace(targetKey, amount, events) {
+    const victim = this.sides[targetKey];
     victim.hp = Math.max(0, victim.hp - amount);
-    if (targetSeat === 'rival') this.metrics.heroDamage += amount;
-    log.push({ kind: 'hero-hit', seat: targetSeat, amount });
-    this.#checkOutcome(log);
-    if (!this.victor) {
-      this.#checkHearthFury(targetSeat, log);
-      if (!victim.furyQueued) {
-        if (targetSeat === 'rival' && victim.hp <= 7) {
-          this.#setVesperReaction('rivalDanger', 'shocked');
-        } else if (targetSeat === 'hero' && victim.hp <= 7) {
-          this.#setVesperReaction('heroDanger', 'smug');
-        } else if (amount >= 4) {
-          this.#setVesperReaction('heavyBlow', targetSeat === 'rival' ? 'shocked' : 'smug');
+    if (targetKey === 'ai') this.stats.damageDealt += amount;
+    events.push({ type: 'face-damage', side: targetKey, amount });
+    this._checkVictory(events);
+    if (!this.winner) {
+      this._checkFury(targetKey, events);
+      if (!victim.furyPending) {
+        if (targetKey === 'ai' && victim.hp <= 7) this._react('aiLow', 'shocked');
+        else if (targetKey === 'player' && victim.hp <= 7) this._react('pLow', 'smug');
+        else if (amount >= 4) this._react('bigHit', targetKey === 'ai' ? 'shocked' : 'smug');
+      }
+    }
+  }
+
+  _healFace(key, amount, events) {
+    const s = this.sides[key];
+    const before = s.hp;
+    s.hp = Math.min(s.maxHp, s.hp + amount);
+    const delta = s.hp - before;
+    if (delta > 0) events.push({ type: 'face-heal', side: key, amount: delta });
+  }
+
+  _pruneDead(events) {
+    for (const key of ['player', 'ai']) {
+      const row = this.sides[key].board;
+      for (let i = row.length - 1; i >= 0; i -= 1) {
+        if (row[i].hp <= 0) {
+          const [dead] = row.splice(i, 1);
+          if (key === 'ai') this.stats.unitsDefeated += 1;
+          events.push({ type: 'unit-died', side: key, uid: dead.uid, name: dead.name });
         }
       }
     }
   }
 
-  #mendHero(who, amount, log) {
-    const side = this.roster[who];
-    const prior = side.hp;
-    side.hp = Math.min(side.hpCap, side.hp + amount);
-    const healed = side.hp - prior;
-    if (healed > 0) log.push({ kind: 'hero-mend', seat: who, amount: healed });
-  }
+  play(key, cardUid, target = null) {
+    const s = this.sides[key];
+    const idx = s.hand.findIndex((c) => c.uid === cardUid);
+    if (idx < 0) return { ok: false, events: [] };
 
-  #sweepFallen(log) {
-    for (const who of ['hero', 'rival']) {
-      const lane = this.roster[who].field;
-      for (let i = lane.length - 1; i >= 0; i -= 1) {
-        if (lane[i].health <= 0) {
-          const [gone] = lane.splice(i, 1);
-          if (who === 'rival') this.metrics.foesDefeated += 1;
-          log.push({ kind: 'unit-fell', seat: who, instanceId: gone.instanceId, name: gone.name });
-        }
-      }
-    }
-  }
+    const card = s.hand[idx];
+    if (!this.canPlay(key, card)) return { ok: false, events: [] };
+    if (this.spellTargets(key, card) && !target) return { ok: false, events: [] };
 
-  commitCard(who, cardId, targetSpec = null) {
-    const side = this.roster[who];
-    const slot = side.hand.findIndex((c) => c.instanceId === cardId);
-    if (slot < 0) return { ok: false, log: [] };
+    const events = [];
+    const nextChain = this.chainPreview(key, card);
 
-    const card = side.hand[slot];
-    if (!this.legalPlayCheck(who, card)) return { ok: false, log: [] };
+    s.hand.splice(idx, 1);
+    s.embers -= card.cost;
+    if (key === 'player') this.stats.cardsPlayed += 1;
 
-    const needed = this.enumerateSpellTargets(who, card);
-    if (needed && !targetSpec) return { ok: false, log: [] };
-
-    const log = [];
-    const nextChain = this.previewChainLevel(who, card);
-
-    side.hand.splice(slot, 1);
-    side.mana -= card.cost;
-    if (who === 'hero') this.metrics.heroPlayed += 1;
-
-    let chainNote = '';
+    let chainSummary = '';
     if (nextChain > 0) {
-      side.chainLevel = nextChain;
-      side.mana = Math.min(RULES.manaCeiling + 3, side.mana + 1);
-      if (who === 'hero') {
-        this.metrics.heroChains += 1;
-        this.metrics.heroPeakChain = Math.max(this.metrics.heroPeakChain, nextChain);
-        this.#setVesperReaction(
-          nextChain === 1 ? 'heroChain1' : nextChain === 2 ? 'heroChain2' : 'heroChain3',
+      s.chain = nextChain;
+      s.embers = Math.min(CONFIG.maxEmbers + 3, s.embers + 1);
+      if (key === 'player') {
+        this.stats.playerChains += 1;
+        this.stats.bestChain = Math.max(this.stats.bestChain, nextChain);
+        this._react(
+          nextChain === 1 ? 'pChain1' : nextChain === 2 ? 'pChain2' : 'pChain3',
           nextChain >= 3 ? 'shocked' : nextChain === 2 ? 'calm' : null
         );
       } else {
-        this.metrics.rivalChains += 1;
-        this.metrics.rivalPeakChain = Math.max(this.metrics.rivalPeakChain, nextChain);
-        this.#setVesperReaction(nextChain >= 3 ? 'rivalChain3' : 'rivalChain', 'smug');
+        this.stats.aiChains += 1;
+        this.stats.aiBestChain = Math.max(this.stats.aiBestChain, nextChain);
+        this._react(nextChain >= 3 ? 'aiChain3' : 'aiChain', 'smug');
       }
 
       if (nextChain >= 2) {
-        const resonant = side.field.filter((u) => elementsResonate(u.element, card.element));
-        const boosted = resonant[resonant.length - 1] || side.field[0];
-        if (boosted) {
-          boosted.power += 1;
-          boosted.health += 1;
-          boosted.maxHealth += 1;
-          log.push({ kind: 'unit-boost', seat: who, instanceId: boosted.instanceId, power: 1, health: 1 });
+        const matched = s.board.filter((u) => suitsMatch(u.suit, card.suit));
+        const ally = matched[matched.length - 1] || s.board[0];
+        if (ally) {
+          ally.atk += 1;
+          ally.hp += 1;
+          ally.maxHp += 1;
+          events.push({ type: 'unit-buff', side: key, uid: ally.uid, atk: 1, hp: 1 });
         }
       }
 
-      if (this.activeShift?.id === 'blessing' && !side.shiftKindleUsed && side.field.length > 0) {
-        side.shiftKindleUsed = true;
-        const sparkTarget = side.field[side.field.length - 1];
-        sparkTarget.power += 1;
-        log.push({ kind: 'unit-boost', seat: who, instanceId: sparkTarget.instanceId, power: 1, health: 0 });
+      if (this.shift?.key === 'glow' && !s.glowKindleUsed && s.board.length > 0) {
+        s.glowKindleUsed = true;
+        const recipient = s.board[s.board.length - 1];
+        recipient.atk += 1;
+        events.push({ type: 'unit-buff', side: key, uid: recipient.uid, atk: 1, hp: 0 });
       }
 
       if (nextChain >= 3) {
-        this.#damageHero(rivalOf(who), 2, log);
+        this._hitFace(opponentOf(key), 2, events);
       }
 
-      log.push({
-        kind: 'chain-fired',
-        seat: who,
-        element: card.element,
-        level: nextChain,
-      });
+      events.push({ type: 'chain', side: key, suit: card.suit, tier: nextChain });
 
-      chainNote =
+      chainSummary =
         nextChain === 1
-          ? `Kindle ×1 (${ELEMENTS[card.element].title}): +1 Ember`
+          ? `Kindle ×1 (${SUIT_THEME[card.suit].name}): +1 Ember`
           : nextChain === 2
             ? 'Kindle Chain ×2: +1 Ember & +1/+1'
             : 'Kindle Chain ×3: +1 Ember, +1/+1 & 2 Burn';
     }
 
-    const prefix = who === 'hero' ? 'You played' : 'Vesper played';
+    const actor = key === 'player' ? 'You played' : 'Vesper played';
 
-    if (card.category === 'unit') {
-      card.fresh = true;
-      let gustNote = '';
-      if (this.activeShift?.id === 'gust' && !side.shiftUnitUsed) {
-        side.shiftUnitUsed = true;
-        if (card.flags.includes('swift')) {
-          card.power += 1;
-          gustNote = ' · Cinder Gust +1 ATK';
+    if (card.kind === 'creature') {
+      card.justPlayed = true;
+      let gustTag = '';
+      if (this.shift?.key === 'gust' && !s.gustUsed) {
+        s.gustUsed = true;
+        if (card.traits.includes('swift')) {
+          card.atk += 1;
+          gustTag = ' · Cinder Gust +1 ATK';
         } else {
-          card.flags.push('swift');
-          gustNote = ' · Cinder Gust Swift';
+          card.traits.push('swift');
+          gustTag = ' · Cinder Gust Swift';
         }
       }
-      card.ready = card.flags.includes('swift');
-      side.field.push(card);
-      log.push({ kind: 'unit-summoned', seat: who, card });
-      if (gustNote && card.power > 0 && card.flags.includes('swift')) {
-        log.push({ kind: 'gust-empowered', seat: who, instanceId: card.instanceId, name: card.name });
+      card.canAttack = card.traits.includes('swift');
+      s.board.push(card);
+      events.push({ type: 'summon', side: key, card });
+      if (gustTag) events.push({ type: 'gust-boost', side: key, uid: card.uid });
+
+      if (key === 'player' && nextChain === 0) {
+        if (s.board.length >= CONFIG.boardCap) this._react('fullRow', 'shocked');
+        else if (card.traits.includes('ward') && this.rng() < 0.45) this._react('wardUp', 'calm');
       }
 
-      if (who === 'hero' && nextChain === 0) {
-        if (side.field.length >= RULES.fieldLimit) {
-          this.#setVesperReaction('crowdedFelt', 'shocked');
-        } else if (card.flags.includes('ward') && this.rand() < 0.45) {
-          this.#setVesperReaction('wardWall', 'calm');
-        }
-      }
-
-      if (card.trigger) {
-        const trig = card.trigger;
-        if (trig.op === 'drawCards') {
-          const pulled = this.pullCard(who);
-          if (pulled) log.push({ kind: 'card-drawn', seat: who, card: pulled });
-        } else if (trig.op === 'mendHero') {
-          this.#mendHero(who, trig.value, log);
-        } else if (trig.op === 'pingRival') {
-          this.#damageHero(rivalOf(who), trig.value, log);
-        } else if (trig.op === 'fortifyAlly') {
-          const peers = side.field.filter((u) => u.instanceId !== card.instanceId);
-          const recipient = (peers.length > 0 ? peers : side.field).slice().sort((a, b) => a.health - b.health)[0];
-          if (recipient) {
-            recipient.health += trig.value;
-            recipient.maxHealth += trig.value;
-            log.push({ kind: 'unit-boost', seat: who, instanceId: recipient.instanceId, power: 0, health: trig.value });
+      if (card.onPlay) {
+        const eff = card.onPlay;
+        if (eff.type === 'draw') {
+          const drawn = this.draw(key);
+          if (drawn) events.push({ type: 'draw', side: key, card: drawn });
+        } else if (eff.type === 'heal') {
+          this._healFace(key, eff.n, events);
+        } else if (eff.type === 'ping') {
+          this._hitFace(opponentOf(key), eff.n, events);
+        } else if (eff.type === 'guardBuff') {
+          const others = s.board.filter((u) => u.uid !== card.uid);
+          const pick = (others.length ? others : s.board).slice().sort((a, b) => a.hp - b.hp)[0];
+          if (pick) {
+            pick.hp += eff.n;
+            pick.maxHp += eff.n;
+            events.push({ type: 'unit-buff', side: key, uid: pick.uid, atk: 0, hp: eff.n });
           }
         }
       }
 
-      this.feedLine = `${prefix} ${card.name} (${card.power}/${card.health})${gustNote}${chainNote ? ` · ${chainNote}` : ''}.`;
+      this.statusText = `${actor} ${card.name} (${card.atk}/${card.hp})${gustTag}${chainSummary ? ` · ${chainSummary}` : ''}.`;
     } else {
-      log.push({ kind: 'spell-cast', seat: who, card, target: targetSpec });
-      const sp = card.spell;
+      events.push({ type: 'spell', side: key, card, target });
+      const sp = card.cast;
 
-      if (sp.op === 'blastAny') {
-        if (targetSpec.kind === 'hero') {
-          this.#damageHero(targetSpec.seat, sp.value, log);
-          this.feedLine = `${prefix} ${card.name} for ${sp.value} damage.`;
+      if (sp.type === 'blast') {
+        if (target.kind === 'face') {
+          this._hitFace(target.side, sp.n, events);
+          this.statusText = `${actor} ${card.name} for ${sp.n} damage.`;
         } else {
-          const foeLane = this.roster[targetSpec.seat].field;
-          const unit = foeLane.find((u) => u.instanceId === targetSpec.instanceId);
+          const unit = this.sides[target.side].board.find((u) => u.uid === target.uid);
           if (unit) {
-            unit.health -= sp.value;
-            if (targetSpec.seat === 'rival') this.metrics.heroDamage += sp.value;
-            log.push({ kind: 'unit-hit', seat: targetSpec.seat, instanceId: unit.instanceId, amount: sp.value });
-            this.feedLine = `${prefix} ${card.name}, striking ${unit.name} for ${sp.value}.`;
-            this.#sweepFallen(log);
+            unit.hp -= sp.n;
+            if (target.side === 'ai') this.stats.damageDealt += sp.n;
+            events.push({ type: 'unit-damage', side: target.side, uid: unit.uid, amount: sp.n });
+            this.statusText = `${actor} ${card.name}, striking ${unit.name} for ${sp.n}.`;
+            this._pruneDead(events);
           }
         }
-        if (sp.fortify && side.field.length > 0) {
-          const lowest = side.field.slice().sort((a, b) => a.health - b.health)[0];
-          lowest.health += sp.fortify;
-          lowest.maxHealth += sp.fortify;
-          log.push({ kind: 'unit-boost', seat: who, instanceId: lowest.instanceId, power: 0, health: sp.fortify });
+        if (sp.guard && s.board.length > 0) {
+          const lowest = s.board.slice().sort((a, b) => a.hp - b.hp)[0];
+          lowest.hp += sp.guard;
+          lowest.maxHp += sp.guard;
+          events.push({ type: 'unit-buff', side: key, uid: lowest.uid, atk: 0, hp: sp.guard });
         }
-      } else if (sp.op === 'mendHero') {
-        this.#mendHero(who, sp.value, log);
+      } else if (sp.type === 'healDraw') {
+        this._healFace(key, sp.n, events);
         if (sp.draw) {
-          const pulled = this.pullCard(who);
-          if (pulled) log.push({ kind: 'card-drawn', seat: who, card: pulled });
+          const drawn = this.draw(key);
+          if (drawn) events.push({ type: 'draw', side: key, card: drawn });
         }
-        this.feedLine = `${prefix} ${card.name}, restoring ${sp.value} life.`;
-      } else if (sp.op === 'bolsterUnit') {
-        const ally = side.field.find((u) => u.instanceId === targetSpec.instanceId);
+        this.statusText = `${actor} ${card.name}, restoring ${sp.n} life.`;
+      } else if (sp.type === 'buff') {
+        const ally = s.board.find((u) => u.uid === target.uid);
         if (ally) {
-          ally.power += sp.power;
-          ally.health += sp.health;
-          ally.maxHealth += sp.health;
-          log.push({ kind: 'unit-boost', seat: who, instanceId: ally.instanceId, power: sp.power, health: sp.health });
-          this.feedLine = `${prefix} ${card.name} on ${ally.name} (+${sp.power}/+${sp.health}).`;
+          ally.atk += sp.atk;
+          ally.hp += sp.hp;
+          ally.maxHp += sp.hp;
+          events.push({ type: 'unit-buff', side: key, uid: ally.uid, atk: sp.atk, hp: sp.hp });
+          this.statusText = `${actor} ${card.name} on ${ally.name} (+${sp.atk}/+${sp.hp}).`;
         }
-      } else if (sp.op === 'bolsterAndPing') {
-        const ally = side.field.find((u) => u.instanceId === targetSpec.instanceId);
+      } else if (sp.type === 'buffPing') {
+        const ally = s.board.find((u) => u.uid === target.uid);
         if (ally) {
-          ally.power += sp.power;
-          ally.health += sp.health;
-          ally.maxHealth += sp.health;
-          log.push({ kind: 'unit-boost', seat: who, instanceId: ally.instanceId, power: sp.power, health: sp.health });
+          ally.atk += sp.atk;
+          ally.hp += sp.hp;
+          ally.maxHp += sp.hp;
+          events.push({ type: 'unit-buff', side: key, uid: ally.uid, atk: sp.atk, hp: sp.hp });
         }
-        this.#damageHero(rivalOf(who), sp.ping, log);
-        this.feedLine = `${prefix} ${card.name} (+${sp.power}/+${sp.health} & ${sp.ping} ping).`;
-      } else if (sp.op === 'cantrip') {
-        const pulled = this.pullCard(who);
-        if (pulled) log.push({ kind: 'card-drawn', seat: who, card: pulled });
-        this.feedLine = `${prefix} ${card.name}, drawing 1 card.`;
-      } else if (sp.op === 'sweepBoard') {
-        const foe = rivalOf(who);
-        for (const unit of this.roster[foe].field) {
-          unit.health -= sp.value;
-          if (foe === 'rival') this.metrics.heroDamage += sp.value;
-          log.push({ kind: 'unit-hit', seat: foe, instanceId: unit.instanceId, amount: sp.value });
+        this._hitFace(opponentOf(key), sp.ping, events);
+        this.statusText = `${actor} ${card.name} (+${sp.atk}/+${sp.hp} & ${sp.ping} ping).`;
+      } else if (sp.type === 'draw') {
+        const drawn = this.draw(key);
+        if (drawn) events.push({ type: 'draw', side: key, card: drawn });
+        this.statusText = `${actor} ${card.name}, drawing 1 card.`;
+      } else if (sp.type === 'sweep') {
+        const foe = opponentOf(key);
+        for (const unit of this.sides[foe].board) {
+          unit.hp -= sp.n;
+          if (foe === 'ai') this.stats.damageDealt += sp.n;
+          events.push({ type: 'unit-damage', side: foe, uid: unit.uid, amount: sp.n });
         }
-        this.feedLine = `${prefix} ${card.name}, sweeping enemy units for ${sp.value}.`;
-        this.#sweepFallen(log);
+        this.statusText = `${actor} ${card.name}, sweeping enemy units for ${sp.n}.`;
+        this._pruneDead(events);
       }
 
-      if (chainNote) this.feedLine += ` ${chainNote}.`;
+      if (chainSummary) this.statusText += ` ${chainSummary}.`;
     }
 
-    return { ok: true, log };
+    return { ok: true, events };
   }
 
-  resolveStrike(who, attackerId, targetSpec) {
-    if (this.victor || this.turnOwner !== who) return { ok: false, log: [] };
-    const attacker = this.roster[who].field.find((u) => u.instanceId === attackerId);
-    if (!attacker || !this.unitCanStrike(who, attacker)) return { ok: false, log: [] };
+  strike(key, attackerUid, target) {
+    if (this.winner || this.active !== key) return { ok: false, events: [] };
+    const attacker = this.sides[key].board.find((u) => u.uid === attackerUid);
+    if (!attacker || !this.canStrike(key, attacker)) return { ok: false, events: [] };
 
-    const allowed = this.enumerateStrikeTargets(who);
-    const legal = allowed.some(
-      (t) =>
-        t.kind === targetSpec.kind &&
-        t.seat === targetSpec.seat &&
-        (t.kind === 'hero' || t.instanceId === targetSpec.instanceId)
+    const legal = this.attackTargets(key).some(
+      (t) => t.kind === target.kind && t.side === target.side && (t.kind === 'face' || t.uid === target.uid)
     );
-    if (!legal) return { ok: false, log: [] };
+    if (!legal) return { ok: false, events: [] };
 
-    const log = [];
-    attacker.ready = false;
-    log.push({ kind: 'strike', seat: who, attackerId, target: targetSpec });
+    const events = [];
+    attacker.canAttack = false;
+    events.push({ type: 'attack', side: key, attackerUid, target });
 
-    if (targetSpec.kind === 'hero') {
-      this.#damageHero(targetSpec.seat, attacker.power, log);
-      this.feedLine = `${attacker.name} struck ${targetSpec.seat === 'rival' ? 'Vesper' : 'you'} for ${attacker.power}.`;
+    if (target.kind === 'face') {
+      this._hitFace(target.side, attacker.atk, events);
+      this.statusText = `${attacker.name} struck ${target.side === 'ai' ? 'Vesper' : 'you'} for ${attacker.atk}.`;
     } else {
-      const defender = this.roster[targetSpec.seat].field.find((u) => u.instanceId === targetSpec.instanceId);
+      const defender = this.sides[target.side].board.find((u) => u.uid === target.uid);
       if (defender) {
-        defender.health -= attacker.power;
-        attacker.health -= defender.power;
-        if (targetSpec.seat === 'rival') this.metrics.heroDamage += attacker.power;
-        log.push({ kind: 'unit-hit', seat: targetSpec.seat, instanceId: defender.instanceId, amount: attacker.power });
-        if (defender.power > 0) {
-          log.push({ kind: 'unit-hit', seat: who, instanceId: attacker.instanceId, amount: defender.power });
+        defender.hp -= attacker.atk;
+        attacker.hp -= defender.atk;
+        if (target.side === 'ai') this.stats.damageDealt += attacker.atk;
+        events.push({ type: 'unit-damage', side: target.side, uid: defender.uid, amount: attacker.atk });
+        if (defender.atk > 0) {
+          events.push({ type: 'unit-damage', side: key, uid: attacker.uid, amount: defender.atk });
         }
-        this.feedLine = `${attacker.name} clashed with ${defender.name} (${attacker.power} vs ${defender.power}).`;
-        this.#sweepFallen(log);
+        this.statusText = `${attacker.name} clashed with ${defender.name} (${attacker.atk} vs ${defender.atk}).`;
+        this._pruneDead(events);
       }
     }
 
-    return { ok: true, log };
+    return { ok: true, events };
   }
 
-  #resolveRoundShift(log) {
-    // Symmetric Hearth Shift triggers on odd rounds starting at Turn 3 (3, 5, 7, 9...)
-    if (this.round >= 3 && this.round % 2 === 1) {
-      const idx = Math.floor((this.round - 3) / 2) % SHIFT_CYCLE.length;
-      const shiftId = SHIFT_CYCLE[idx];
-      this.activeShift = HEARTH_SHIFTS[shiftId];
-      this.roster.hero.shiftUnitUsed = false;
-      this.roster.rival.shiftUnitUsed = false;
-      this.roster.hero.shiftKindleUsed = false;
-      this.roster.rival.shiftKindleUsed = false;
-      this.metrics.shiftsTriggered += 1;
+  _updateShift(events) {
+    if (this.turn >= 3 && this.turn % 2 === 1) {
+      const key = SHIFT_ORDER[Math.floor((this.turn - 3) / 2) % SHIFT_ORDER.length];
+      this.shift = SHIFTS[key];
+      this.sides.player.gustUsed = false;
+      this.sides.ai.gustUsed = false;
+      this.sides.player.glowKindleUsed = false;
+      this.sides.ai.glowKindleUsed = false;
+      this.stats.shiftsSeen += 1;
 
-      const banterKey =
-        shiftId === 'surge' ? 'hearthSurge' : shiftId === 'gust' ? 'cinderGust' : 'hearthBlessing';
-      this.#setVesperReaction(banterKey, 'smug');
-      log.push({ kind: 'hearth-shift', shift: this.activeShift, round: this.round });
+      const quipKey = key === 'surge' ? 'shiftSurge' : key === 'gust' ? 'shiftGust' : 'shiftGlow';
+      this._react(quipKey, 'smug');
+      events.push({ type: 'shift', shift: this.shift, turn: this.turn });
     } else {
-      this.activeShift = null;
+      this.shift = null;
     }
   }
 
-  advanceTurn(nextSeat) {
-    if (this.victor) return [];
-    const log = [];
-    this.turnOwner = nextSeat;
-    if (nextSeat === 'hero') {
-      this.round += 1;
-      this.#resolveRoundShift(log);
+  nextTurn(nextKey) {
+    if (this.winner) return [];
+    const events = [];
+    this.active = nextKey;
+    if (nextKey === 'player') {
+      this.turn += 1;
+      this._updateShift(events);
     }
 
-    const side = this.roster[nextSeat];
-    if (this.round > 1) {
-      side.manaCap = Math.min(RULES.manaCeiling, side.manaCap + 1);
-    }
-    side.mana = side.manaCap;
+    const s = this.sides[nextKey];
+    if (this.turn > 1) s.maxEmbers = Math.min(CONFIG.maxEmbers, s.maxEmbers + 1);
+    s.embers = s.maxEmbers;
 
-    if (this.activeShift?.id === 'surge') {
-      side.mana = Math.min(RULES.manaCeiling + 3, side.mana + 1);
-    } else if (this.activeShift?.id === 'blessing') {
-      this.#mendHero(nextSeat, 2, log);
+    if (this.shift?.key === 'surge') {
+      s.embers = Math.min(CONFIG.maxEmbers + 3, s.embers + 1);
+    } else if (this.shift?.key === 'glow') {
+      this._healFace(nextKey, 2, events);
     }
 
-    if (side.furyQueued) {
-      side.furyQueued = false;
-      side.mana = Math.min(RULES.manaCeiling + 3, side.mana + 2);
-      log.push({ kind: 'fury-mana', seat: nextSeat, amount: 2 });
+    if (s.furyPending) {
+      s.furyPending = false;
+      s.embers = Math.min(CONFIG.maxEmbers + 3, s.embers + 2);
+      events.push({ type: 'fury-embers', side: nextKey, amount: 2 });
     }
 
-    this.roster.hero.chainLevel = 0;
-    this.roster.rival.chainLevel = 0;
+    this.sides.player.chain = 0;
+    this.sides.ai.chain = 0;
 
-    for (const unit of side.field) {
-      unit.ready = true;
-      unit.fresh = false;
+    for (const unit of s.board) {
+      unit.canAttack = true;
+      unit.justPlayed = false;
     }
 
-    const pulled = this.pullCard(nextSeat, log);
-    if (pulled) log.push({ kind: 'card-drawn', seat: nextSeat, card: pulled });
+    const drawn = this.draw(nextKey, events);
+    if (drawn) events.push({ type: 'draw', side: nextKey, card: drawn });
 
-    log.push({ kind: 'turn-began', seat: nextSeat, round: this.round, mana: side.mana });
-    const shiftSuffix = this.activeShift ? ` · ${this.activeShift.title}` : '';
-    this.feedLine =
-      nextSeat === 'hero'
-        ? `Turn ${this.round} · ${side.mana} Embers ready${shiftSuffix}.`
-        : `Vesper's turn (${side.mana} Embers${shiftSuffix}).`;
+    events.push({ type: 'turn-start', side: nextKey, turn: this.turn, embers: s.embers });
+    const shiftNote = this.shift ? ` · ${this.shift.label}` : '';
+    this.statusText =
+      nextKey === 'player'
+        ? `Turn ${this.turn} · ${s.embers} Embers ready${shiftNote}.`
+        : `Vesper's turn (${s.embers} Embers${shiftNote}).`;
 
-    return log;
+    return events;
   }
 
-  /**
-   * Tactical decision policy prioritizing lethal, suit-seeding, Kindle Chains x1->x3,
-   * Hearth Shift opportunities, efficient spell removal, and favorable board trades.
-   */
-  computeRivalMove(who = 'rival', acuity = 0.80) {
-    if (this.victor || this.turnOwner !== who) return { action: 'pass' };
+  chooseAiAction(who = 'ai', skill = 0.78) {
+    if (this.winner || this.active !== who) return { kind: 'end' };
 
-    const foeSeat = rivalOf(who);
-    const mine = this.roster[who];
-    const theirs = this.roster[foeSeat];
+    const foeKey = opponentOf(who);
+    const mine = this.sides[who];
+    const foe = this.sides[foeKey];
 
-    const readyUnits = mine.field.filter((u) => this.unitCanStrike(who, u));
-    const foeWards = theirs.field.filter((u) => u.flags.includes('ward'));
+    const attackers = mine.board.filter((u) => this.canStrike(who, u));
+    const enemyWards = foe.board.filter((u) => u.traits.includes('ward'));
 
-    // Check lethal on board
-    if (readyUnits.length > 0 && foeWards.length === 0) {
-      const boardDamage = readyUnits.reduce((acc, u) => acc + u.power, 0);
-      if (boardDamage >= theirs.hp) {
-        return {
-          action: 'strike',
-          unitId: readyUnits[0].instanceId,
-          target: { kind: 'hero', seat: foeSeat },
-        };
+    if (attackers.length > 0 && enemyWards.length === 0) {
+      const lethalSum = attackers.reduce((sum, u) => sum + u.atk, 0);
+      if (lethalSum >= foe.hp) {
+        return { kind: 'attack', attackerUid: attackers[0].uid, target: { kind: 'face', side: foeKey } };
       }
     }
 
-    // Check direct spell lethal
-    const candidates = mine.hand.filter((c) => this.legalPlayCheck(who, c));
-    const finisher = candidates.find(
+    const playable = mine.hand.filter((c) => this.canPlay(who, c));
+    const lethalSpell = playable.find(
       (c) =>
-        c.spell &&
-        ((c.spell.op === 'blastAny' && c.spell.value >= theirs.hp) ||
-          (c.spell.op === 'bolsterAndPing' && c.spell.ping >= theirs.hp))
+        c.cast &&
+        ((c.cast.type === 'blast' && c.cast.n >= foe.hp) ||
+          (c.cast.type === 'buffPing' && c.cast.ping >= foe.hp))
     );
-    if (finisher) {
+    if (lethalSpell) {
       const target =
-        finisher.spell.op === 'bolsterAndPing'
-          ? { kind: 'unit', seat: who, instanceId: mine.field[0].instanceId }
-          : { kind: 'hero', seat: foeSeat };
-      return { action: 'play', cardId: finisher.instanceId, target };
+        lethalSpell.cast.type === 'buffPing'
+          ? { kind: 'unit', side: who, uid: mine.board[0].uid }
+          : { kind: 'face', side: foeKey };
+      return { kind: 'play', cardUid: lethalSpell.uid, target };
     }
 
-    // Score playable cards (heavily favoring Kindle Chain builders & chain extenders)
-    if (candidates.length > 0) {
-      const jitter = Math.max(0.2, (1 - acuity) * 4.2);
-      const ranked = candidates
+    if (playable.length > 0) {
+      const noise = Math.max(0.2, (1 - skill) * 4.2);
+      const scored = playable
         .map((card) => {
-          let weight = card.cost * 1.65;
-          const chainTier = this.previewChainLevel(who, card);
-          if (chainTier > 0) {
-            weight += 3.6 + chainTier * 1.9 + (card.cost <= 1 ? 1.4 : 0);
-          }
+          let score = card.cost * 1.65;
+          const chainTier = this.chainPreview(who, card);
+          if (chainTier > 0) score += 3.6 + chainTier * 1.9 + (card.cost <= 1 ? 1.4 : 0);
 
-          if (card.category === 'unit') {
-            weight += card.power * 1.2 + card.health * 0.75;
-            if (card.flags.includes('swift')) weight += 1.4;
-            if (this.activeShift?.id === 'gust' && !mine.shiftUnitUsed) weight += 1.5;
-            if (card.flags.includes('ward') && mine.hp <= 13) weight += 2.2;
-            if (card.trigger?.op === 'drawCards') weight += 2.0;
-            if (card.trigger?.op === 'pingRival') weight += 1.3;
-            if (card.trigger?.op === 'fortifyAlly' && mine.field.length > 0) weight += 1.5;
-            if (card.trigger?.op === 'mendHero' && mine.hp <= 15) weight += 1.6;
-
+          if (card.kind === 'creature') {
+            score += card.atk * 1.2 + card.hp * 0.75;
+            if (card.traits.includes('swift')) score += 1.4;
+            if (this.shift?.key === 'gust' && !mine.gustUsed) score += 1.5;
+            if (card.traits.includes('ward') && mine.hp <= 13) score += 2.2;
+            if (card.onPlay?.type === 'draw') score += 2.0;
+            if (card.onPlay?.type === 'ping') score += 1.3;
+            if (card.onPlay?.type === 'guardBuff' && mine.board.length > 0) score += 1.5;
+            if (card.onPlay?.type === 'heal' && mine.hp <= 15) score += 1.6;
             if (chainTier === 0) {
-              const chainPeers = mine.hand.filter(
-                (other) =>
-                  other.instanceId !== card.instanceId &&
-                  elementsResonate(card.element, other.element) &&
-                  other.cost <= mine.mana - card.cost + 1
+              const partners = mine.hand.filter(
+                (o) => o.uid !== card.uid && suitsMatch(card.suit, o.suit) && o.cost <= mine.embers - card.cost + 1
               ).length;
-              if (chainPeers > 0) weight += 3.2 + chainPeers * 1.1;
+              if (partners > 0) score += 3.2 + partners * 1.1;
             }
-          } else if (card.spell.op === 'mendHero') {
-            weight += mine.hp <= 13 ? 5.6 : 1.7;
-          } else if (card.spell.op === 'cantrip') {
-            weight += 2.8 + (chainTier > 0 ? 1.8 : 0);
-          } else if (card.spell.op === 'sweepBoard') {
-            const kills = theirs.field.filter((u) => u.health <= card.spell.value).length;
-            weight += theirs.field.length * 2.4 + kills * 2.9;
-          } else if (card.spell.op === 'blastAny') {
-            const lethalUnit = theirs.field.some((u) => u.health <= card.spell.value);
-            weight += (lethalUnit ? 5.1 : 3.0) + (card.spell.fortify && mine.field.length > 0 ? 1.2 : 0);
-          } else if (card.spell.op === 'bolsterUnit' || card.spell.op === 'bolsterAndPing') {
-            weight += mine.field.length > 0 ? 4.5 : -10;
+          } else if (card.cast.type === 'healDraw') {
+            score += mine.hp <= 13 ? 5.6 : 1.7;
+          } else if (card.cast.type === 'draw') {
+            score += 2.8 + (chainTier > 0 ? 1.8 : 0);
+          } else if (card.cast.type === 'sweep') {
+            const kills = foe.board.filter((u) => u.hp <= card.cast.n).length;
+            score += foe.board.length * 2.4 + kills * 2.9;
+          } else if (card.cast.type === 'blast') {
+            const killsAny = foe.board.some((u) => u.hp <= card.cast.n);
+            score += (killsAny ? 5.1 : 3.0) + (card.cast.guard && mine.board.length > 0 ? 1.2 : 0);
+          } else if (card.cast.type === 'buff' || card.cast.type === 'buffPing') {
+            score += mine.board.length > 0 ? 4.5 : -10;
           }
 
-          return { card, weight: weight + this.rand() * jitter };
+          return { card, score: score + this.rng() * noise };
         })
-        .sort((a, b) => b.weight - a.weight);
+        .sort((a, b) => b.score - a.score);
 
-      const best = ranked[0].card;
-      const wasteHeal =
-        best.spell?.op === 'mendHero' && mine.hp >= 18 && mine.hand.length >= 6 && ranked.length === 1;
+      const best = scored[0].card;
+      const skipOverheal =
+        best.cast?.type === 'healDraw' && mine.hp >= 18 && mine.hand.length >= 6 && scored.length === 1;
 
-      if (!wasteHeal) {
+      if (!skipOverheal) {
         let target = null;
-        if (best.spell) {
-          if (best.spell.op === 'blastAny') {
-            const kills = theirs.field
-              .filter((u) => u.health <= best.spell.value)
-              .sort((a, b) => b.power * 2 + b.health - (a.power * 2 + a.health));
+        if (best.cast) {
+          if (best.cast.type === 'blast') {
+            const kills = foe.board
+              .filter((u) => u.hp <= best.cast.n)
+              .sort((a, b) => b.atk * 2 + b.hp - (a.atk * 2 + a.hp));
             target =
-              kills.length > 0 && this.rand() < 0.85
-                ? { kind: 'unit', seat: foeSeat, instanceId: kills[0].instanceId }
-                : { kind: 'hero', seat: foeSeat };
-          } else if (best.spell.op === 'bolsterUnit' || best.spell.op === 'bolsterAndPing') {
-            const topAlly = mine.field
+              kills.length > 0 && this.rng() < 0.85
+                ? { kind: 'unit', side: foeKey, uid: kills[0].uid }
+                : { kind: 'face', side: foeKey };
+          } else if (best.cast.type === 'buff' || best.cast.type === 'buffPing') {
+            const topAlly = mine.board
               .slice()
               .sort(
                 (a, b) =>
-                  (b.ready ? 4 : 0) +
-                  (b.flags.includes('ward') ? 2 : 0) +
-                  b.health -
-                  ((a.ready ? 4 : 0) + (a.flags.includes('ward') ? 2 : 0) + a.health)
+                  (b.canAttack ? 4 : 0) +
+                  (b.traits.includes('ward') ? 2 : 0) +
+                  b.hp -
+                  ((a.canAttack ? 4 : 0) + (a.traits.includes('ward') ? 2 : 0) + a.hp)
               )[0];
-            target = { kind: 'unit', seat: who, instanceId: topAlly.instanceId };
+            target = { kind: 'unit', side: who, uid: topAlly.uid };
           }
         }
-        return { action: 'play', cardId: best.instanceId, target };
+        return { kind: 'play', cardUid: best.uid, target };
       }
     }
 
-    // Combat strikes
-    if (readyUnits.length > 0) {
-      const striker = readyUnits[0];
-      const options = this.enumerateStrikeTargets(who);
-      const unitOptions = options.filter((t) => t.kind === 'unit');
+    if (attackers.length > 0) {
+      const striker = attackers[0];
+      const options = this.attackTargets(who);
+      const unitTargets = options.filter((t) => t.kind === 'unit');
 
-      if (foeWards.length > 0) {
-        const chosenWard = unitOptions
-          .map((t) => ({ t, u: theirs.field.find((c) => c.instanceId === t.instanceId) }))
+      if (enemyWards.length > 0) {
+        const pick = unitTargets
+          .map((t) => ({ t, u: foe.board.find((c) => c.uid === t.uid) }))
           .sort(
             (a, b) =>
-              (striker.power >= b.u.health ? 10 : 0) +
-              b.u.power -
-              ((striker.power >= a.u.health ? 10 : 0) + a.u.power)
+              (striker.atk >= b.u.hp ? 10 : 0) +
+              b.u.atk -
+              ((striker.atk >= a.u.hp ? 10 : 0) + a.u.atk)
           )[0];
-        return { action: 'strike', unitId: striker.instanceId, target: chosenWard.t };
+        return { kind: 'attack', attackerUid: striker.uid, target: pick.t };
       }
 
-      const cleanTrade = unitOptions
-        .map((t) => ({ t, u: theirs.field.find((c) => c.instanceId === t.instanceId) }))
-        .filter(({ u }) => u && striker.power >= u.health && u.power < striker.health)
-        .sort((a, b) => b.u.power - a.u.power)[0];
-      if (cleanTrade && this.rand() < acuity) {
-        return { action: 'strike', unitId: striker.instanceId, target: cleanTrade.t };
+      const cleanKill = unitTargets
+        .map((t) => ({ t, u: foe.board.find((c) => c.uid === t.uid) }))
+        .filter(({ u }) => u && striker.atk >= u.hp && u.atk < striker.hp)
+        .sort((a, b) => b.u.atk - a.u.atk)[0];
+      if (cleanKill && this.rng() < skill) {
+        return { kind: 'attack', attackerUid: striker.uid, target: cleanKill.t };
       }
 
-      const urgentTrade = unitOptions
-        .map((t) => ({ t, u: theirs.field.find((c) => c.instanceId === t.instanceId) }))
-        .filter(({ u }) => u && u.power >= 4 && striker.power >= u.health && (mine.hp <= 12 || u.power > striker.power))
-        .sort((a, b) => b.u.power - a.u.power)[0];
-      if (urgentTrade && this.rand() < acuity) {
-        return { action: 'strike', unitId: striker.instanceId, target: urgentTrade.t };
+      const threatKill = unitTargets
+        .map((t) => ({ t, u: foe.board.find((c) => c.uid === t.uid) }))
+        .filter(({ u }) => u && u.atk >= 4 && striker.atk >= u.hp && (mine.hp <= 12 || u.atk > striker.atk))
+        .sort((a, b) => b.u.atk - a.u.atk)[0];
+      if (threatKill && this.rng() < skill) {
+        return { kind: 'attack', attackerUid: striker.uid, target: threatKill.t };
       }
 
-      return {
-        action: 'strike',
-        unitId: striker.instanceId,
-        target: { kind: 'hero', seat: foeSeat },
-      };
+      return { kind: 'attack', attackerUid: striker.uid, target: { kind: 'face', side: foeKey } };
     }
 
-    return { action: 'pass' };
+    return { kind: 'end' };
   }
 }
 
-export function beginDuel(opts = {}) {
-  return new HearthMatch(opts);
+export function startDuelSession(opts = {}) {
+  return new DuelSession(opts);
 }

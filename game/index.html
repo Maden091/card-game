@@ -7,278 +7,233 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <main id="table-root" class="table-root" data-weather="calm">
-    <!-- Subtle parallax warm hearth glow & rising ember motes -->
-    <div class="hearth-parallax" aria-hidden="true"></div>
-    <div id="ambient-embers" class="ambient-embers" aria-hidden="true"></div>
+  <main id="duel-stage" class="duel-stage" data-shift="calm">
+    <div class="stage-glow" aria-hidden="true"></div>
+    <div id="stage-embers" class="stage-embers" aria-hidden="true"></div>
 
-    <!-- Rival Row -->
-    <header class="top-strip">
-      <div class="rival-cluster">
-        <button id="ai-portrait" class="hero-plate hero-plate-rival" type="button" title="Target Vesper">
-          <span id="ai-medallion" class="portrait-medallion portrait-medallion-rival" aria-hidden="true"></span>
-          <span class="hero-readout">
-            <span class="hero-name-row">
-              <span class="duelist-name">Vesper</span>
-              <span class="duelist-role">Hearth-Keeper</span>
+    <!-- Top Rival Bar -->
+    <header class="rival-bar">
+      <div class="rival-group">
+        <button id="rival-plate" class="duelist-card duelist-rival" type="button" title="Target Vesper">
+          <span id="rival-avatar" class="avatar-ring avatar-rival" aria-hidden="true"></span>
+          <span class="duelist-info">
+            <span class="duelist-head">
+              <span class="duelist-title">Vesper</span>
+              <span class="duelist-tag">Hearth-Keeper</span>
             </span>
-            <span class="hp-bar-shell">
-              <span id="ai-life-bar" class="hp-bar-fill hp-bar-rival" style="width:100%"></span>
-              <span class="hp-bar-label">
-                <span class="hp-heart-icon" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 16 16"><path d="M8 13.8C8 13.8 2.2 10.1 2.2 6.1A3.2 3.2 0 0 1 8 4.2A3.2 3.2 0 0 1 13.8 6.1C13.8 10.1 8 13.8 8 13.8Z" fill="#fff4eb"/></svg>
-                </span>
-                <strong id="ai-life" class="hp-val">20</strong>
-                <span class="hp-max">/ 20 HP</span>
+            <span class="life-track">
+              <span id="rival-hp-bar" class="life-fill life-rival" style="width:100%"></span>
+              <span class="life-readout">
+                <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.8C8 13.8 2.2 10.1 2.2 6.1A3.2 3.2 0 0 1 8 4.2A3.2 3.2 0 0 1 13.8 6.1C13.8 10.1 8 13.8 8 13.8Z" fill="#fff4eb"/></svg>
+                <strong id="rival-hp" class="life-num">20</strong>
+                <span class="life-cap">/ 20 HP</span>
               </span>
             </span>
-            <span class="hero-sub-meta">
-              <span id="ai-embers" class="ember-row ember-row-compact" aria-label="Rival embers"></span>
-              <span class="meta-chip">Deck <strong id="ai-deck-count">21</strong></span>
-              <span id="ai-fury-badge" class="fury-pill" title="Ignites at 9 HP or less: +2 Embers &amp; draw 1">Fury ≤9</span>
-              <span id="ai-chain-chip" class="meta-chain-chip" hidden>Chain ×1</span>
+            <span class="duelist-meta">
+              <span id="rival-embers" class="pip-strip pip-mini" aria-label="Vesper embers"></span>
+              <span class="deck-readout">Deck <strong id="rival-deck">21</strong></span>
+              <span id="rival-fury" class="fury-tag" title="At 9 HP or less: draw 1 and gain +2 Embers next turn">Fury ≤9</span>
+              <span id="rival-chain" class="chain-chip" hidden>Chain ×1</span>
             </span>
           </span>
         </button>
 
-        <!-- Dynamic Rival Speech Bubble -->
-        <aside id="vesper-bubble" class="taunt-bubble" aria-live="polite">
-          <span id="vesper-taunt-text" class="taunt-text">Pull up a stool. Let us see if your sparks survive the hearth.</span>
+        <aside id="speech-box" class="speech-box" aria-live="polite">
+          <span id="speech-copy" class="speech-copy">Pull up a stool. Let us see if your sparks survive the hearth.</span>
         </aside>
       </div>
 
-      <div class="ai-hand-zone">
-        <div id="ai-hand" class="ai-hand-fan" aria-label="Vesper hand"></div>
-        <div id="ai-hand-count" class="ai-hand-count">5 in hand</div>
+      <div class="rival-cards">
+        <div id="rival-hand" class="card-backs" aria-label="Vesper hand"></div>
+        <div id="rival-hand-label" class="card-backs-count">5 in hand</div>
       </div>
 
-      <div class="top-controls">
-        <button id="mute-btn" class="ctrl-btn" type="button" title="Toggle sound (M)">Sound <kbd>M</kbd></button>
-        <button id="rules-btn" class="ctrl-btn" type="button" title="Rules reference">Rules</button>
-        <button id="new-game-btn" class="ctrl-btn" type="button" title="Start a fresh duel">New</button>
+      <div class="nav-actions">
+        <button id="btn-mute" class="nav-btn" type="button" title="Toggle sound (M)">Sound <kbd>M</kbd></button>
+        <button id="btn-rules" class="nav-btn" type="button" title="Rules reference">Rules</button>
+        <button id="btn-reset" class="nav-btn" type="button" title="Start a fresh duel">New</button>
       </div>
     </header>
 
-    <!-- Dedicated 3-Step Teaching Ribbon + Active Hearth Shift Weather Rail -->
-    <nav class="teach-rail" aria-label="Turn status, Kindle Chain steps, and Hearth Shift">
-      <span id="turn-badge" class="turn-badge">Turn 1 · Your turn</span>
+    <!-- Turn, Guide Ribbon & Hearth Shift Rail -->
+    <nav class="status-rail" aria-label="Turn, Kindle steps, and Hearth Shift">
+      <span id="turn-pill" class="turn-pill">Turn 1 · Your turn</span>
 
-      <div id="hint-ribbon" class="hint-ribbon" aria-label="How Kindle Chains work">
-        <span id="hint-step-1" class="hint-step is-active">
-          <span class="hint-num">1</span>
-          <span>Play a card</span>
-        </span>
-        <span class="hint-arrow" aria-hidden="true">›</span>
-        <span id="hint-step-2" class="hint-step">
-          <span class="hint-num">2</span>
-          <span>Match suit to Kindle</span>
-        </span>
-        <span class="hint-arrow" aria-hidden="true">›</span>
-        <span id="hint-step-3" class="hint-step">
-          <span class="hint-num">3</span>
-          <span>Chain ×3 burns</span>
-        </span>
+      <div id="guide-strip" class="guide-strip" aria-label="How Kindle Chains work">
+        <span id="step-1" class="guide-node is-now"><span class="guide-idx">1</span><span>Play a card</span></span>
+        <span class="guide-sep" aria-hidden="true">›</span>
+        <span id="step-2" class="guide-node"><span class="guide-idx">2</span><span>Match suit to Kindle</span></span>
+        <span class="guide-sep" aria-hidden="true">›</span>
+        <span id="step-3" class="guide-node"><span class="guide-idx">3</span><span>Chain ×3 burns</span></span>
       </div>
 
-      <span id="target-prompt" class="target-prompt" hidden></span>
+      <span id="aim-banner" class="aim-banner" hidden></span>
 
-      <div id="shift-pill" class="shift-pill" title="A Hearth Shift alters both duelists' turns every 2 rounds starting Turn 3">
-        <span id="shift-pill-icon" class="shift-pill-icon" aria-hidden="true"></span>
-        <span id="shift-pill-text">Next Shift: Turn 3</span>
+      <div id="weather-pill" class="weather-pill" title="Symmetric tavern round twist every 2 turns starting Turn 3">
+        <span id="weather-icon" class="weather-icon" aria-hidden="true"></span>
+        <span id="weather-label">Next Hearth Shift: Turn 3</span>
       </div>
     </nav>
 
-    <!-- Central Shared Battle Arena -->
-    <section class="arena" aria-label="Battle arena">
-      <div id="ai-board" class="board-lane board-lane-rival" aria-label="Vesper's creatures"></div>
+    <!-- Battle Felt -->
+    <section class="felt-arena" aria-label="Battle arena">
+      <div id="rival-lane" class="unit-lane lane-top" aria-label="Vesper creatures"></div>
 
-      <div class="arena-divider">
-        <div class="divider-left">
-          <span id="status-line" class="status-line">Play a glowing card to seed a suit on the felt.</span>
+      <div class="midline">
+        <div class="midline-left">
+          <span id="feed-line" class="feed-line">Play a glowing card to seed a suit on the felt.</span>
         </div>
-
-        <div class="divider-right">
-          <div id="arena-chain-pill" class="arena-chain-pill" hidden>
-            <span class="arena-chain-dot"></span>
-            <span id="arena-chain-text">Kindle Chain ×1</span>
+        <div class="midline-right">
+          <div id="active-chain" class="active-chain" hidden>
+            <span class="active-chain-orb"></span>
+            <span id="active-chain-label">Kindle Chain ×1</span>
           </div>
-          <button id="end-turn-btn" class="end-turn-btn" type="button">
+          <button id="btn-end-turn" class="pass-btn" type="button">
             <span>End turn</span>
             <kbd>Enter</kbd>
           </button>
         </div>
       </div>
 
-      <div id="player-board" class="board-lane board-lane-player" aria-label="Your creatures"></div>
+      <div id="player-lane" class="unit-lane lane-bottom" aria-label="Your creatures"></div>
     </section>
 
-    <!-- Player Row -->
-    <footer class="bottom-strip">
-      <div class="player-panel">
-        <div id="player-portrait" class="hero-plate hero-plate-player">
-          <span id="player-medallion" class="portrait-medallion portrait-medallion-player" aria-hidden="true"></span>
-          <span class="hero-readout">
-            <span class="hero-name-row">
-              <span class="duelist-name">You</span>
-              <span class="win-goal-tag">Drop Vesper to 0 HP</span>
+    <!-- Player Dock & Hand -->
+    <footer class="player-bar">
+      <div class="player-hud">
+        <div id="player-plate" class="duelist-card duelist-player">
+          <span id="player-avatar" class="avatar-ring avatar-player" aria-hidden="true"></span>
+          <span class="duelist-info">
+            <span class="duelist-head">
+              <span class="duelist-title">You</span>
+              <span class="goal-note">Drop Vesper to 0 HP</span>
             </span>
-            <span class="hp-bar-shell">
-              <span id="player-life-bar" class="hp-bar-fill hp-bar-player" style="width:100%"></span>
-              <span class="hp-bar-label">
-                <span class="hp-heart-icon" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 16 16"><path d="M8 13.8C8 13.8 2.2 10.1 2.2 6.1A3.2 3.2 0 0 1 8 4.2A3.2 3.2 0 0 1 13.8 6.1C13.8 10.1 8 13.8 8 13.8Z" fill="#f0fff5"/></svg>
-                </span>
-                <strong id="player-life" class="hp-val">20</strong>
-                <span class="hp-max">/ 20 HP</span>
+            <span class="life-track">
+              <span id="player-hp-bar" class="life-fill life-player" style="width:100%"></span>
+              <span class="life-readout">
+                <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.8C8 13.8 2.2 10.1 2.2 6.1A3.2 3.2 0 0 1 8 4.2A3.2 3.2 0 0 1 13.8 6.1C13.8 10.1 8 13.8 8 13.8Z" fill="#f0fff5"/></svg>
+                <strong id="player-hp" class="life-num">20</strong>
+                <span class="life-cap">/ 20 HP</span>
               </span>
             </span>
-            <span class="hero-sub-meta">
-              <span class="meta-chip">Deck <strong id="player-deck-count">21</strong></span>
-              <span id="player-fury-badge" class="fury-pill" title="Ignites at 9 HP or less: +2 Embers &amp; draw 1">Fury ≤9</span>
-              <span id="board-suits-row" class="board-suits-row" title="Active board suits for Kindle"></span>
+            <span class="duelist-meta">
+              <span class="deck-readout">Deck <strong id="player-deck">21</strong></span>
+              <span id="player-fury" class="fury-tag" title="At 9 HP or less: draw 1 and gain +2 Embers next turn">Fury ≤9</span>
+              <span id="player-suits" class="suit-badges" title="Your board suits"></span>
             </span>
           </span>
         </div>
 
-        <div class="ember-summary-row">
-          <div id="player-embers" class="ember-row" aria-label="Your embers"></div>
-          <span id="player-ember-text" class="ember-count-text">3 / 3</span>
+        <div class="mana-row">
+          <div id="player-embers" class="pip-strip" aria-label="Your embers"></div>
+          <span id="player-ember-num" class="mana-text">3 / 3</span>
         </div>
 
-        <!-- Kindle Chain Gauge -->
-        <div id="kindle-gauge" class="kindle-gauge" aria-label="Kindle Chain meter">
-          <div class="kindle-gauge-head">
-            <span class="kindle-gauge-label">Kindle Chain</span>
-            <span id="player-kindle" class="kindle-status-text">Play a unit to seed suit</span>
+        <div id="chain-meter" class="chain-meter" aria-label="Kindle Chain meter">
+          <div class="chain-meter-top">
+            <span class="chain-meter-name">Kindle Chain</span>
+            <span id="chain-hint" class="chain-hint">Play a unit to seed suit</span>
           </div>
-          <div class="chain-nodes">
-            <div id="chain-node-1" class="chain-node">
-              <span class="chain-tier">×1</span>
-              <span class="chain-reward">+1 Ember</span>
-            </div>
-            <span class="chain-link"></span>
-            <div id="chain-node-2" class="chain-node">
-              <span class="chain-tier">×2</span>
-              <span class="chain-reward">+1/+1</span>
-            </div>
-            <span class="chain-link"></span>
-            <div id="chain-node-3" class="chain-node">
-              <span class="chain-tier">×3</span>
-              <span class="chain-reward">2 Burn</span>
-            </div>
+          <div class="chain-steps">
+            <div id="tier-1" class="tier-cell"><span class="tier-x">×1</span><span class="tier-perk">+1 Ember</span></div>
+            <span class="tier-wire"></span>
+            <div id="tier-2" class="tier-cell"><span class="tier-x">×2</span><span class="tier-perk">+1/+1</span></div>
+            <span class="tier-wire"></span>
+            <div id="tier-3" class="tier-cell"><span class="tier-x">×3</span><span class="tier-perk">2 Burn</span></div>
           </div>
         </div>
       </div>
 
-      <div id="player-hand" class="player-hand" aria-label="Your hand"></div>
+      <div id="player-hand" class="hand-fan" aria-label="Your hand"></div>
     </footer>
 
-    <!-- Dramatic Center Clash Banner (nested cleanly over divider) -->
-    <div id="event-banner" class="event-banner" hidden aria-live="polite">
-      <span class="event-banner-flare" aria-hidden="true"></span>
-      <span id="event-banner-kicker" class="event-banner-kicker">Flame Resonance</span>
-      <span id="event-banner-title" class="event-banner-title">KINDLE CHAIN ×3 · 2 BURN</span>
+    <!-- Center Clash Banner + FX & Floaters -->
+    <div id="clash-banner" class="clash-banner" hidden aria-live="polite">
+      <span class="clash-sweep" aria-hidden="true"></span>
+      <span id="clash-kicker" class="clash-kicker">Flame Resonance</span>
+      <span id="clash-title" class="clash-title">KINDLE CHAIN ×3 · 2 BURN!</span>
     </div>
+    <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+    <div id="pop-layer" class="pop-layer" aria-hidden="true"></div>
 
-    <!-- VFX Spark & Spell Ring Layer -->
-    <div id="vfx-layer" class="vfx-layer" aria-hidden="true"></div>
-
-    <!-- Floating Damage & Status Numbers -->
-    <div id="floater-layer" class="floater-layer" aria-hidden="true"></div>
-
-    <!-- Title Screen Overlay: Alive 5-Second Hook (Animated Vesper + Rising Embers + Floating Hero Cards + Pulsing Play CTA) -->
-    <section id="title-overlay" class="overlay overlay-title" aria-label="Title screen">
-      <div id="title-embers" class="title-embers" aria-hidden="true"></div>
-      <div class="plaque title-plaque">
-        <div class="title-hero-frame">
-          <div id="title-vesper-art" class="title-vesper-art"></div>
-          <div class="title-hero-embers" id="title-hero-embers" aria-hidden="true"></div>
-          <div class="title-hero-caption">
-            <span class="caption-name">Vesper</span>
-            <span class="caption-role">Keeper of the Hearth</span>
+    <!-- Title Screen Modal -->
+    <section id="screen-title" class="modal-backdrop" aria-label="Title screen">
+      <div id="title-sparks" class="backdrop-sparks" aria-hidden="true"></div>
+      <div class="sheet sheet-title">
+        <div class="vesper-stage">
+          <div id="title-portrait" class="vesper-portrait"></div>
+          <div id="alcove-sparks" class="alcove-sparks" aria-hidden="true"></div>
+          <div class="vesper-label">
+            <span class="vesper-name">Vesper</span>
+            <span class="vesper-sub">Keeper of the Hearth</span>
           </div>
         </div>
 
-        <div class="title-copy">
-          <div class="plaque-kicker">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 1.4C10.9 4.4 12.8 7 12.8 9.8A4.8 4.8 0 1 1 3.2 9.8C3.2 7 5.1 4.4 8 1.4Z" fill="#de5524"/>
-            </svg>
+        <div class="title-col">
+          <div class="sheet-kicker">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.4C10.9 4.4 12.8 7 12.8 9.8A4.8 4.8 0 1 1 3.2 9.8C3.2 7 5.1 4.4 8 1.4Z" fill="#de5524"/></svg>
             <span>Tabletop Alchemist Card Duel</span>
           </div>
+          <h1 class="sheet-heading">Ember Duel</h1>
+          <p class="sheet-lead">Match elemental suits on the felt to ignite ×3 Kindle Chains, ride Hearth Shifts, and drop Vesper from 20 HP to 0.</p>
 
-          <h1 class="plaque-title">Ember Duel</h1>
-          <p class="plaque-promise">Match elemental suits on the felt to ignite ×3 Kindle Chains, ride Hearth Shifts, and drop Vesper from 20 HP to 0.</p>
-
-          <!-- 3-Step Visual Loop Preview -->
-          <div class="title-steps" aria-label="Three step loop">
-            <div class="title-step">
-              <span class="title-step-num">1</span>
-              <div>
-                <strong>Play a card</strong>
-                <span>Seed Flame, Leaf, Wave, or Stone</span>
-              </div>
+          <div class="loop-cards" aria-label="Three step loop">
+            <div class="loop-item">
+              <span class="loop-num">1</span>
+              <div><strong>Play a card</strong><span>Seed Flame, Leaf, Wave, or Stone</span></div>
             </div>
-            <div class="title-step">
-              <span class="title-step-num">2</span>
-              <div>
-                <strong>Match suit to Kindle</strong>
-                <span>Refund +1 Ember &amp; buff +1/+1</span>
-              </div>
+            <div class="loop-item">
+              <span class="loop-num">2</span>
+              <div><strong>Match suit to Kindle</strong><span>Refund +1 Ember &amp; buff +1/+1</span></div>
             </div>
-            <div class="title-step">
-              <span class="title-step-num">3</span>
-              <div>
-                <strong>Chain ×3 &amp; Shifts</strong>
-                <span>2 Burn + tavern round twists</span>
-              </div>
+            <div class="loop-item">
+              <span class="loop-num">3</span>
+              <div><strong>Chain ×3 &amp; Shifts</strong><span>2 Burn + tavern round twists</span></div>
             </div>
           </div>
 
-          <!-- Dynamic Floating Hero Cards Stage -->
-          <div id="title-card-fan" class="title-card-strip" aria-hidden="true"></div>
+          <div id="hero-card-stage" class="hero-card-stage" aria-hidden="true"></div>
 
-          <div class="title-cta-row">
-            <button id="play-btn" class="primary-cta cta-pulse" type="button">Play duel</button>
-            <span class="title-keys">1–5 play · Enter end turn · M sound</span>
+          <div class="cta-row">
+            <button id="btn-play" class="cta-btn cta-alive" type="button">Play duel</button>
+            <span class="shortcut-note">1–5 play · Enter end turn · M sound</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Victory / Defeat Overlay with Ember Confetti & Expressive Vesper Portrait -->
-    <section id="end-overlay" class="overlay overlay-end" hidden aria-label="Duel result">
-      <div id="confetti-layer" class="confetti-layer" aria-hidden="true"></div>
-      <div class="plaque end-plaque">
-        <div class="end-hero-col">
-          <div id="end-vesper-art" class="end-vesper-art"></div>
-          <blockquote id="end-vesper-quote" class="end-quote"></blockquote>
+    <!-- End-of-Duel Modal -->
+    <section id="screen-end" class="modal-backdrop" hidden aria-label="Duel result">
+      <div id="confetti-bin" class="confetti-bin" aria-hidden="true"></div>
+      <div class="sheet sheet-end">
+        <div class="end-left">
+          <div id="end-portrait" class="end-portrait"></div>
+          <blockquote id="end-quote" class="end-quote"></blockquote>
         </div>
-
-        <div class="end-info-col">
-          <div id="end-kicker" class="plaque-kicker">Victory</div>
-          <h2 id="end-title" class="plaque-title">You extinguished Vesper</h2>
-          <p id="end-subtitle" class="plaque-promise"></p>
-          <div id="end-stats" class="end-stats"></div>
-          <button id="rematch-btn" class="primary-cta cta-pulse" type="button">Play rematch</button>
-          <p class="plaque-footnote">Press Enter for an instant rematch</p>
+        <div class="end-right">
+          <div id="end-kicker" class="sheet-kicker">Victory · Hearth Claimed</div>
+          <h2 id="end-heading" class="sheet-heading">You extinguished Vesper</h2>
+          <p id="end-lead" class="sheet-lead"></p>
+          <div id="end-metrics" class="end-metrics"></div>
+          <button id="btn-rematch" class="cta-btn cta-alive" type="button">Play rematch</button>
+          <p class="rematch-note">Press Enter for an instant rematch</p>
         </div>
       </div>
     </section>
 
     <!-- Rules Modal -->
-    <section id="rules-modal" class="overlay" hidden aria-label="Rules reference">
-      <div class="plaque rules-plaque">
-        <div class="rules-header">
+    <section id="screen-rules" class="modal-backdrop" hidden aria-label="Rules reference">
+      <div class="sheet sheet-rules">
+        <div class="rules-top">
           <h2>Ember Duel rules</h2>
-          <button id="close-rules-btn" class="rules-close" type="button">Close</button>
+          <button id="btn-close-rules" class="close-btn" type="button">Close</button>
         </div>
-        <ul class="rules-list">
+        <ul class="rules-items">
           <li><strong>Win condition:</strong> Both duelists start at 20 HP. Reduce Vesper to 0 HP to claim the hearth.</li>
           <li><strong>Embers:</strong> Start at 3 Embers and gain +1 max Ember each turn up to 6.</li>
           <li><strong>Kindle Chain:</strong> Play a card matching an ally's suit on your board (or a golden <strong>Hearth Wild</strong> card) to climb <strong>×1 (+1 Ember)</strong>, <strong>×2 (+1 Ember &amp; +1/+1)</strong>, and <strong>×3 (+1 Ember, +1/+1 &amp; 2 Burn)</strong>.</li>
-          <li><strong>Hearth Shifts (every 2 turns from Turn 3):</strong> Symmetric tavern twists shake up the round — <em>Ember Surge</em> (+1 Ember), <em>Cinder Gust</em> (first unit gains Swift), and <em>Hearth Glow</em> (+2 HP &amp; first Kindle +1 ATK).</li>
-          <li><strong>Hearth Fury (comeback):</strong> The first time a duelist drops to 9 HP or below, they draw 1 card and gain +2 bonus Embers on their next turn.</li>
+          <li><strong>Hearth Shifts (Turns 3, 5, 7…):</strong> Symmetric round twists—<em>Ember Surge</em> (+1 Ember), <em>Cinder Gust</em> (first unit gets Swift), and <em>Hearth Glow</em> (+2 HP &amp; first Kindle +1 ATK).</li>
+          <li><strong>Hearth Fury:</strong> The first time a duelist drops to 9 HP or below, they draw 1 card and gain +2 bonus Embers on their next turn.</li>
           <li><strong>Traits:</strong> <strong>Swift</strong> attacks immediately. <strong>Ward</strong> must be attacked before striking the rival directly.</li>
         </ul>
       </div>
