@@ -1,6 +1,6 @@
 /**
- * Ember Duel — Match state machine, Kindle Chain rules, Hearth Fury comeback,
- * dynamic Vesper banter, and chain-aware rival AI.
+ * Ember Duel v4 — Match state machine, Kindle Chain rules, Hearth Fury comeback,
+ * Hearth Shift rhythm events, rich Vesper banter & moods, and chain-aware rival AI.
  */
 
 import { DECK_SPECS, ELEMENTS } from './cards.js';
@@ -16,48 +16,116 @@ export const RULES = Object.freeze({
   furyThreshold: 9,
 });
 
+export const HEARTH_SHIFTS = Object.freeze({
+  surge: {
+    id: 'surge',
+    title: 'Ember Surge',
+    short: '+1 Ember this round',
+    kicker: 'Hearth Shift · Draft',
+    banner: 'EMBER SURGE · +1 EMBER EACH TURN',
+    glyph: 'ember',
+    weather: 'surge',
+  },
+  gust: {
+    id: 'gust',
+    title: 'Cinder Gust',
+    short: '1st unit gets Swift (+1 ATK if Swift)',
+    kicker: 'Hearth Shift · Wind',
+    banner: 'CINDER GUST · FIRST UNIT GAINS SWIFT',
+    glyph: 'gust',
+    weather: 'gust',
+  },
+  blessing: {
+    id: 'blessing',
+    title: 'Hearth Glow',
+    short: 'Heal +2 HP & 1st Kindle +1 ATK',
+    kicker: 'Hearth Shift · Warmth',
+    banner: 'HEARTH GLOW · +2 HP & KINDLE SPARK',
+    glyph: 'sparkle',
+    weather: 'blessing',
+  },
+});
+
+const SHIFT_CYCLE = ['surge', 'gust', 'blessing'];
+
 const BANTER = Object.freeze({
   intro: [
     'Pull up a stool. Let us see if your sparks survive the hearth.',
     'Fresh challenger? Good. The kettle was getting bored.',
-    'Match your suits or lose your boots. Your move.',
+    'Match your suits or lose your boots. Your move, apprentice.',
   ],
   heroChain1: [
     'Cute spark. You will need hotter coals than that.',
-    'A match on the felt? Finally paying attention.',
+    'A match on the felt? Someone actually read the coasters.',
+    'One refund does not make you a Hearth-Keeper, friend.',
   ],
   heroChain2: [
-    'Hmph. Double kindle — mind my tablecloth.',
+    'Hmph. Double kindle — mind my embroidered felt.',
     'Two in a row? Careful, you might singe your sleeves.',
+    'Alright, steady hands. Do not expect a third without a fight.',
   ],
   heroChain3: [
     'By the kiln! Who taught you to stack a triple chain?!',
-    'Ouch — alright, alright, that actually scorched my hood!',
+    'Ouch — alright, alright, that actually scorched my favorite hood!',
+    'Triple Kindle?! My eyebrows just filed a formal complaint!',
   ],
   rivalChain: [
     'Watch closely, apprentice — THAT is a Kindle Chain!',
     'Suit to suit, spark to flame. Take notes.',
     'The hearth always answers its keeper.',
   ],
+  rivalChain3: [
+    'Triple chain! Smell that? Pure kiln-grade mastery.',
+    'Boom! Three matched suits — feel the chimney roar!',
+  ],
   heroFury: [
     'Oh, you found the last coal... clever comeback.',
-    'Hearth Fury already? Now this duel has teeth!',
+    'Hearth Fury already? Now this duel finally has teeth!',
+    'Down to single digits and glowing brighter? Respect.',
   ],
   rivalFury: [
     'You pushed too hard — feel the Hearth Fury!',
     'Cornered embers burn twice as bright!',
+    'Fine, gloves off. Let us stoke the whole stove!',
   ],
   heavyBlow: [
     'Steady now — that rattled the brass!',
-    'A heavy swing! Let me return the favor.',
+    'A heavy swing! My teacup just jumped two inches.',
+    'Oof! Who invited a battering ram to a card table?',
   ],
   rivalDanger: [
     'Seven coals left and I am still smiling... mostly.',
     'Do not celebrate until the hearth goes cold!',
+    'Low HP just means better dramatic lighting for my comeback.',
   ],
   heroDanger: [
     'Your lantern is flickering. One more push!',
-    'Careful — the smoke is winning on your side.',
+    'Careful — the smoke is winning on your side of the felt.',
+    'Holding on by a matchstick, are we?',
+  ],
+  wardWall: [
+    'Hiding behind a Ward? Sensible... and mildly annoying.',
+    'A proper shield on the felt. Let us see how long it holds.',
+  ],
+  crowdedFelt: [
+    'Four creatures already? You are crowding my coasters!',
+    'Full house on your side — mind the elbows!',
+  ],
+  hearthSurge: [
+    'Chimney draft! Extra Ember for both of us — spend it fast!',
+    'Ember Surge! The stove just threw free coals onto the felt.',
+  ],
+  cinderGust: [
+    'Cinder Gust! First creature out rides the hot wind straight in!',
+    'Feel that breeze? Even a sleepy golem gets Swift in a gust.',
+  ],
+  hearthBlessing: [
+    'Warm kettle break — +2 HP each, and first Kindle packs extra punch.',
+    'Hearth Glow! Catch your breath before I light the next chain.',
+  ],
+  heroComeback: [
+    'From Hearth Fury straight to my crown?! Alright, take the kettle — you earned it!',
+    'You crawled back from the brink and extinguished me! Best duel all winter.',
   ],
   heroWon: [
     'Alright, alright — you earned the kettle tonight. Rematch before the coals cool?',
@@ -155,6 +223,8 @@ function createDuelist(label, pile) {
     furyUsed: false,
     furyQueued: false,
     exhaustion: 0,
+    shiftUnitUsed: false,
+    shiftKindleUsed: false,
     drawPile: pile,
     hand: [],
     field: [],
@@ -171,6 +241,8 @@ export class HearthMatch {
     this.round = 1;
     this.turnOwner = 'hero';
     this.victor = null;
+    this.activeShift = null;
+    this.vesperMood = 'calm'; // 'calm' | 'smug' | 'shocked' | 'fury'
     this.feedLine = 'Play a glowing card to seed a suit on the felt.';
     this.tauntLine = this.#pickLine('intro');
 
@@ -184,6 +256,7 @@ export class HearthMatch {
       rivalPeakChain: 0,
       heroFuryFired: false,
       rivalFuryFired: false,
+      shiftsTriggered: 0,
     };
 
     this.roster = {
@@ -201,6 +274,15 @@ export class HearthMatch {
     const pool = BANTER[bucket];
     if (!pool || pool.length === 0) return this.tauntLine;
     return pool[Math.floor(this.rand() * pool.length)];
+  }
+
+  #setVesperReaction(bucket, mood = null) {
+    this.tauntLine = this.#pickLine(bucket);
+    if (mood) {
+      this.vesperMood = mood;
+    } else if (this.roster.rival.furyUsed && this.roster.rival.hp <= RULES.furyThreshold) {
+      this.vesperMood = 'fury';
+    }
   }
 
   seat(who) {
@@ -287,13 +369,14 @@ export class HearthMatch {
     if (this.roster.rival.hp <= 0) {
       this.roster.rival.hp = 0;
       this.victor = 'hero';
-      this.tauntLine = this.#pickLine('heroWon');
-      log.push({ kind: 'match-end', victor: 'hero' });
+      const comeback = this.metrics.heroFuryFired;
+      this.#setVesperReaction(comeback ? 'heroComeback' : 'heroWon', 'shocked');
+      log.push({ kind: 'match-end', victor: 'hero', comeback });
     } else if (this.roster.hero.hp <= 0) {
       this.roster.hero.hp = 0;
       this.victor = 'rival';
-      this.tauntLine = this.#pickLine('rivalWon');
-      log.push({ kind: 'match-end', victor: 'rival' });
+      this.#setVesperReaction('rivalWon', 'smug');
+      log.push({ kind: 'match-end', victor: 'rival', comeback: false });
     }
   }
 
@@ -315,7 +398,7 @@ export class HearthMatch {
       side.furyQueued = true;
     }
 
-    this.tauntLine = this.#pickLine(who === 'hero' ? 'heroFury' : 'rivalFury');
+    this.#setVesperReaction(who === 'hero' ? 'heroFury' : 'rivalFury', who === 'rival' ? 'fury' : 'shocked');
     log.push({ kind: 'fury-ignited', seat: who });
   }
 
@@ -328,9 +411,13 @@ export class HearthMatch {
     if (!this.victor) {
       this.#checkHearthFury(targetSeat, log);
       if (!victim.furyQueued) {
-        if (targetSeat === 'rival' && victim.hp <= 8) this.tauntLine = this.#pickLine('rivalDanger');
-        else if (targetSeat === 'hero' && victim.hp <= 8) this.tauntLine = this.#pickLine('heroDanger');
-        else if (amount >= 4) this.tauntLine = this.#pickLine('heavyBlow');
+        if (targetSeat === 'rival' && victim.hp <= 7) {
+          this.#setVesperReaction('rivalDanger', 'shocked');
+        } else if (targetSeat === 'hero' && victim.hp <= 7) {
+          this.#setVesperReaction('heroDanger', 'smug');
+        } else if (amount >= 4) {
+          this.#setVesperReaction('heavyBlow', targetSeat === 'rival' ? 'shocked' : 'smug');
+        }
       }
     }
   }
@@ -381,13 +468,14 @@ export class HearthMatch {
       if (who === 'hero') {
         this.metrics.heroChains += 1;
         this.metrics.heroPeakChain = Math.max(this.metrics.heroPeakChain, nextChain);
-        this.tauntLine = this.#pickLine(
-          nextChain === 1 ? 'heroChain1' : nextChain === 2 ? 'heroChain2' : 'heroChain3'
+        this.#setVesperReaction(
+          nextChain === 1 ? 'heroChain1' : nextChain === 2 ? 'heroChain2' : 'heroChain3',
+          nextChain >= 3 ? 'shocked' : nextChain === 2 ? 'calm' : null
         );
       } else {
         this.metrics.rivalChains += 1;
         this.metrics.rivalPeakChain = Math.max(this.metrics.rivalPeakChain, nextChain);
-        this.tauntLine = this.#pickLine('rivalChain');
+        this.#setVesperReaction(nextChain >= 3 ? 'rivalChain3' : 'rivalChain', 'smug');
       }
 
       if (nextChain >= 2) {
@@ -399,6 +487,13 @@ export class HearthMatch {
           boosted.maxHealth += 1;
           log.push({ kind: 'unit-boost', seat: who, instanceId: boosted.instanceId, power: 1, health: 1 });
         }
+      }
+
+      if (this.activeShift?.id === 'blessing' && !side.shiftKindleUsed && side.field.length > 0) {
+        side.shiftKindleUsed = true;
+        const sparkTarget = side.field[side.field.length - 1];
+        sparkTarget.power += 1;
+        log.push({ kind: 'unit-boost', seat: who, instanceId: sparkTarget.instanceId, power: 1, health: 0 });
       }
 
       if (nextChain >= 3) {
@@ -424,9 +519,31 @@ export class HearthMatch {
 
     if (card.category === 'unit') {
       card.fresh = true;
+      let gustNote = '';
+      if (this.activeShift?.id === 'gust' && !side.shiftUnitUsed) {
+        side.shiftUnitUsed = true;
+        if (card.flags.includes('swift')) {
+          card.power += 1;
+          gustNote = ' · Cinder Gust +1 ATK';
+        } else {
+          card.flags.push('swift');
+          gustNote = ' · Cinder Gust Swift';
+        }
+      }
       card.ready = card.flags.includes('swift');
       side.field.push(card);
       log.push({ kind: 'unit-summoned', seat: who, card });
+      if (gustNote && card.power > 0 && card.flags.includes('swift')) {
+        log.push({ kind: 'gust-empowered', seat: who, instanceId: card.instanceId, name: card.name });
+      }
+
+      if (who === 'hero' && nextChain === 0) {
+        if (side.field.length >= RULES.fieldLimit) {
+          this.#setVesperReaction('crowdedFelt', 'shocked');
+        } else if (card.flags.includes('ward') && this.rand() < 0.45) {
+          this.#setVesperReaction('wardWall', 'calm');
+        }
+      }
 
       if (card.trigger) {
         const trig = card.trigger;
@@ -448,7 +565,7 @@ export class HearthMatch {
         }
       }
 
-      this.feedLine = `${prefix} ${card.name} (${card.power}/${card.health})${chainNote ? ` · ${chainNote}` : ''}.`;
+      this.feedLine = `${prefix} ${card.name} (${card.power}/${card.health})${gustNote}${chainNote ? ` · ${chainNote}` : ''}.`;
     } else {
       log.push({ kind: 'spell-cast', seat: who, card, target: targetSpec });
       const sp = card.spell;
@@ -560,17 +677,47 @@ export class HearthMatch {
     return { ok: true, log };
   }
 
+  #resolveRoundShift(log) {
+    // Symmetric Hearth Shift triggers on odd rounds starting at Turn 3 (3, 5, 7, 9...)
+    if (this.round >= 3 && this.round % 2 === 1) {
+      const idx = Math.floor((this.round - 3) / 2) % SHIFT_CYCLE.length;
+      const shiftId = SHIFT_CYCLE[idx];
+      this.activeShift = HEARTH_SHIFTS[shiftId];
+      this.roster.hero.shiftUnitUsed = false;
+      this.roster.rival.shiftUnitUsed = false;
+      this.roster.hero.shiftKindleUsed = false;
+      this.roster.rival.shiftKindleUsed = false;
+      this.metrics.shiftsTriggered += 1;
+
+      const banterKey =
+        shiftId === 'surge' ? 'hearthSurge' : shiftId === 'gust' ? 'cinderGust' : 'hearthBlessing';
+      this.#setVesperReaction(banterKey, 'smug');
+      log.push({ kind: 'hearth-shift', shift: this.activeShift, round: this.round });
+    } else {
+      this.activeShift = null;
+    }
+  }
+
   advanceTurn(nextSeat) {
     if (this.victor) return [];
     const log = [];
     this.turnOwner = nextSeat;
-    if (nextSeat === 'hero') this.round += 1;
+    if (nextSeat === 'hero') {
+      this.round += 1;
+      this.#resolveRoundShift(log);
+    }
 
     const side = this.roster[nextSeat];
     if (this.round > 1) {
       side.manaCap = Math.min(RULES.manaCeiling, side.manaCap + 1);
     }
     side.mana = side.manaCap;
+
+    if (this.activeShift?.id === 'surge') {
+      side.mana = Math.min(RULES.manaCeiling + 3, side.mana + 1);
+    } else if (this.activeShift?.id === 'blessing') {
+      this.#mendHero(nextSeat, 2, log);
+    }
 
     if (side.furyQueued) {
       side.furyQueued = false;
@@ -590,17 +737,18 @@ export class HearthMatch {
     if (pulled) log.push({ kind: 'card-drawn', seat: nextSeat, card: pulled });
 
     log.push({ kind: 'turn-began', seat: nextSeat, round: this.round, mana: side.mana });
+    const shiftSuffix = this.activeShift ? ` · ${this.activeShift.title}` : '';
     this.feedLine =
       nextSeat === 'hero'
-        ? `Turn ${this.round} · ${side.mana} Embers ready.`
-        : `Vesper's turn (${side.mana} Embers).`;
+        ? `Turn ${this.round} · ${side.mana} Embers ready${shiftSuffix}.`
+        : `Vesper's turn (${side.mana} Embers${shiftSuffix}).`;
 
     return log;
   }
 
   /**
    * Tactical decision policy prioritizing lethal, suit-seeding, Kindle Chains x1->x3,
-   * efficient spell removal, and favorable board trades.
+   * Hearth Shift opportunities, efficient spell removal, and favorable board trades.
    */
   computeRivalMove(who = 'rival', acuity = 0.80) {
     if (this.victor || this.turnOwner !== who) return { action: 'pass' };
@@ -654,6 +802,7 @@ export class HearthMatch {
           if (card.category === 'unit') {
             weight += card.power * 1.2 + card.health * 0.75;
             if (card.flags.includes('swift')) weight += 1.4;
+            if (this.activeShift?.id === 'gust' && !mine.shiftUnitUsed) weight += 1.5;
             if (card.flags.includes('ward') && mine.hp <= 13) weight += 2.2;
             if (card.trigger?.op === 'drawCards') weight += 2.0;
             if (card.trigger?.op === 'pingRival') weight += 1.3;

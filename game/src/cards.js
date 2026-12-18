@@ -1,5 +1,6 @@
 /**
- * Ember Duel — Element themes, 26-card deck specification, and procedural SVG renderer.
+ * Ember Duel v4 — Element themes, 26-card deck specification, animated Vesper portraits,
+ * reactive medallions, and procedural SVG card illustrations.
  * Zero external assets or network dependencies.
  */
 
@@ -224,6 +225,8 @@ export function renderGlyph(name, px = 16) {
     ward: el('path', { d: 'M8 1.8L13.2 4.1V8.3C13.2 11.3 10.9 13.5 8 14.5C5.1 13.5 2.8 11.3 2.8 8.3V4.1L8 1.8Z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linejoin': 'round' }, null),
     vital: el('path', { d: 'M8 13.8C8 13.8 2.2 10.1 2.2 6.1A3.2 3.2 0 0 1 8 4.2A3.2 3.2 0 0 1 13.8 6.1C13.8 10.1 8 13.8 8 13.8Z', fill: 'currentColor' }, null),
     swift: el('path', { d: 'M9.3 1.6L3.4 8.8H7.8L6.7 14.4L12.6 7.2H8.2L9.3 1.6Z', fill: 'currentColor' }, null),
+    gust: el('path', { d: 'M2 6.2H10.6C12 6.2 13 5.2 13 4C13 2.9 12.1 2 11 2C10 2 9.2 2.7 9 3.6M2 9.4H12.4C13.6 9.4 14.5 10.3 14.5 11.4C14.5 12.6 13.5 13.5 12.3 13.5C11.2 13.5 10.4 12.8 10.2 11.9M2 12.4H7.2', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round' }, null),
+    sparkle: el('path', { d: 'M8 1.5L9.7 6.3L14.5 8L9.7 9.7L8 14.5L6.3 9.7L1.5 8L6.3 6.3Z', fill: 'currentColor' }, null),
     audioOn:
       el('path', { d: 'M3 6.2H5.8L9.6 3.2V12.8L5.8 9.8H3V6.2Z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, null) +
       el('path', { d: 'M11.8 5.6C12.8 6.8 12.8 9.2 11.8 10.4', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round' }, null),
@@ -235,7 +238,9 @@ export function renderGlyph(name, px = 16) {
 }
 
 /**
- * Hero portrait of Vesper, Keeper of the Hearth (used on Title and End overlays).
+ * Animated hero portrait of Vesper, Keeper of the Hearth (Title & End overlays).
+ * Layered SVG groups enable breathing torso, blinking eyes, floating cards, lantern flicker,
+ * and glowing kiln sparks so even a static frame looks dynamic and alive.
  * Moods: 'cover' | 'singed' (player win) | 'smug' (rival win).
  */
 export function buildVesperPortrait(mood = 'cover') {
@@ -243,169 +248,226 @@ export function buildVesperPortrait(mood = 'cover') {
   const smug = mood === 'smug';
   const gid = `vp-${mood}`;
   const brows = singed
-    ? 'M126 116L144 109M186 116L168 109'
+    ? 'M124 117L145 109M188 117L167 109'
     : smug
-      ? 'M126 111L146 114M186 109L166 114'
-      : 'M126 110L147 116M186 110L165 116';
+      ? 'M125 111L146 115M187 108L166 115'
+      : 'M125 109L147 116M187 109L165 116';
   const smile = singed
-    ? 'M146 144C152 139 160 139 166 144'
+    ? 'M145 145C152 139 160 139 167 145'
     : smug
-      ? 'M142 140C152 150 164 148 172 138'
-      : 'M144 141C153 148 164 146 171 139';
+      ? 'M141 139C152 151 165 149 173 137'
+      : 'M143 140C153 149 164 147 172 138';
 
   const defs = el(
     'defs',
     {},
     el(
       'radialGradient',
-      { id: `${gid}-bg`, cx: '50%', cy: '45%', r: '60%' },
-      el('stop', { offset: '0%', 'stop-color': singed ? '#884923' : '#cb5b25', 'stop-opacity': 0.74 }, null) +
-        el('stop', { offset: '58%', 'stop-color': '#4b1d16', 'stop-opacity': 0.9 }, null) +
-        el('stop', { offset: '100%', 'stop-color': '#160f11' }, null)
+      { id: `${gid}-bg`, cx: '50%', cy: '44%', r: '62%' },
+      el('stop', { offset: '0%', 'stop-color': singed ? '#995026' : '#e06728', 'stop-opacity': 0.82 }, null) +
+        el('stop', { offset: '55%', 'stop-color': '#561f16', 'stop-opacity': 0.94 }, null) +
+        el('stop', { offset: '100%', 'stop-color': '#180d10' }, null)
     ) +
+      el(
+        'radialGradient',
+        { id: `${gid}-hearth-halo`, cx: '50%', cy: '52%', r: '50%' },
+        el('stop', { offset: '0%', 'stop-color': '#ffcf6e', 'stop-opacity': 0.55 }, null) +
+          el('stop', { offset: '55%', 'stop-color': '#e86826', 'stop-opacity': 0.22 }, null) +
+          el('stop', { offset: '100%', 'stop-color': '#e86826', 'stop-opacity': 0 }, null)
+      ) +
       el(
         'linearGradient',
         { id: `${gid}-robe`, x1: 0, y1: 0, x2: 0, y2: 1 },
-        el('stop', { offset: '0%', 'stop-color': '#c03c22' }, null) +
+        el('stop', { offset: '0%', 'stop-color': '#cc4224' }, null) +
           el('stop', { offset: '100%', 'stop-color': '#671b14' }, null)
       ) +
       el(
         'linearGradient',
         { id: `${gid}-glow`, x1: 0, y1: 0, x2: 0, y2: 1 },
-        el('stop', { offset: '0%', 'stop-color': '#fff5c6' }, null) +
-          el('stop', { offset: '55%', 'stop-color': '#f5a536' }, null) +
-          el('stop', { offset: '100%', 'stop-color': '#d64c1c' }, null)
+        el('stop', { offset: '0%', 'stop-color': '#fff8d4' }, null) +
+          el('stop', { offset: '52%', 'stop-color': '#f7ac38' }, null) +
+          el('stop', { offset: '100%', 'stop-color': '#d84e1c' }, null)
       )
   );
 
   const alcove =
     el('rect', { width: 320, height: 340, rx: 14, fill: `url(#${gid}-bg)` }, null) +
-    el('path', { d: 'M24 340V144C24 64 84 18 160 18C236 18 296 64 296 144V340Z', fill: '#221113', opacity: 0.45 }, null) +
-    el('path', { d: 'M36 340V148C36 78 90 32 160 32C230 32 284 78 284 148V340', fill: 'none', stroke: '#e3a949', 'stroke-width': 2, opacity: 0.52 }, null);
+    el('circle', { class: 'vesper-halo-pulse', cx: 160, cy: 170, r: 122, fill: `url(#${gid}-hearth-halo)` }, null) +
+    el('path', { d: 'M24 340V144C24 64 84 18 160 18C236 18 296 64 296 144V340Z', fill: '#221113', opacity: 0.42 }, null) +
+    el('path', { d: 'M36 340V148C36 78 90 32 160 32C230 32 284 78 284 148V340', fill: 'none', stroke: '#e8b352', 'stroke-width': 2.2, opacity: 0.65 }, null) +
+    el('path', { d: 'M46 340V152C46 90 96 44 160 44C224 44 274 90 274 152V340', fill: 'none', stroke: '#f5cc74', 'stroke-width': 1, 'stroke-dasharray': '5 7', opacity: 0.35 }, null);
 
+  // Dynamic glowing ember trails & sparks visible even in still screenshots
   const sparks = [
-    [62, 76, 3, '#ffcf6b', 0.85],
-    [88, 52, 2, '#ffe7a6', 0.7],
-    [256, 84, 3.4, '#ffb84d', 0.85],
-    [234, 56, 2.2, '#ffe7a6', 0.75],
-    [272, 146, 2.4, '#ff9e42', 0.8],
+    [56, 86, 3.6, '#ffd67a', 0.92, 'a'],
+    [82, 54, 2.5, '#ffefc0', 0.85, 'b'],
+    [108, 42, 2.1, '#ffa542', 0.82, 'c'],
+    [258, 82, 3.8, '#ffc35a', 0.94, 'b'],
+    [232, 52, 2.6, '#ffefc0', 0.85, 'a'],
+    [274, 144, 3.0, '#ff983b', 0.88, 'c'],
+    [48, 148, 2.8, '#ffb84d', 0.86, 'b'],
+    [206, 38, 2.2, '#ffe599', 0.78, 'a'],
   ]
-    .map(([cx, cy, r, fill, opacity]) => el('circle', { cx, cy, r, fill, opacity }, null))
+    .map(([cx, cy, r, fill, opacity, band]) =>
+      el(
+        'g',
+        { class: `vesper-spark vesper-spark-${band}` },
+        el('circle', { cx, cy, r: r * 2.1, fill, opacity: opacity * 0.25 }, null) +
+          el('circle', { cx, cy, r, fill, opacity }, null)
+      )
+    )
     .join('');
 
   const leftCard = el(
     'g',
-    { transform: 'translate(36, 174) rotate(-14)' },
-    el('rect', { width: 46, height: 62, rx: 6, fill: '#fff6f0', stroke: '#d66242', 'stroke-width': 2 }, null) +
-      el('rect', { x: 5, y: 12, width: 36, height: 24, rx: 3, fill: '#8f2918' }, null) +
-      el('path', { d: 'M23 16C28 21 29 27 23 32C17 27 18 21 23 16Z', fill: '#ffb84d' }, null) +
-      el('rect', { x: 6, y: 42, width: 14, height: 12, rx: 3, fill: '#e8b86b' }, null) +
-      el('rect', { x: 26, y: 42, width: 14, height: 12, rx: 3, fill: '#9bd6b0' }, null)
+    { class: 'vesper-float-card vesper-float-card-l' },
+    el(
+      'g',
+      { transform: 'translate(28, 166) rotate(-17)' },
+      el('rect', { width: 50, height: 66, rx: 7, fill: '#fff6f0', stroke: '#e06642', 'stroke-width': 2.2 }, null) +
+        el('rect', { x: 5, y: 12, width: 40, height: 26, rx: 3.5, fill: '#8f2918' }, null) +
+        el('path', { d: 'M25 16C31 22 32 28 25 34C18 28 19 22 25 16Z', fill: '#ffcf63' }, null) +
+        el('rect', { x: 6, y: 44, width: 15, height: 13, rx: 3, fill: '#e8b86b' }, null) +
+        el('rect', { x: 29, y: 44, width: 15, height: 13, rx: 3, fill: '#9bd6b0' }, null)
+    )
   );
 
   const rightCard = el(
     'g',
-    { transform: 'translate(238, 162) rotate(13)' },
-    el('rect', { width: 46, height: 62, rx: 6, fill: '#f2f9fd', stroke: '#4989b2', 'stroke-width': 2 }, null) +
-      el('rect', { x: 5, y: 12, width: 36, height: 24, rx: 3, fill: '#1b4d70' }, null) +
-      el('path', { d: 'M10 27Q18 19 26 26T38 24', fill: 'none', stroke: '#9be3ff', 'stroke-width': 2.6, 'stroke-linecap': 'round' }, null) +
-      el('rect', { x: 6, y: 42, width: 14, height: 12, rx: 3, fill: '#e8b86b' }, null) +
-      el('rect', { x: 26, y: 42, width: 14, height: 12, rx: 3, fill: '#9bd6b0' }, null)
+    { class: 'vesper-float-card vesper-float-card-r' },
+    el(
+      'g',
+      { transform: 'translate(240, 148) rotate(15)' },
+      el('rect', { width: 50, height: 66, rx: 7, fill: '#f2f9fd', stroke: '#4c92bd', 'stroke-width': 2.2 }, null) +
+        el('rect', { x: 5, y: 12, width: 40, height: 26, rx: 3.5, fill: '#1b4d70' }, null) +
+        el('path', { d: 'M10 28Q19 19 28 27T42 24', fill: 'none', stroke: '#9be3ff', 'stroke-width': 2.8, 'stroke-linecap': 'round' }, null) +
+        el('rect', { x: 6, y: 44, width: 15, height: 13, rx: 3, fill: '#e8b86b' }, null) +
+        el('rect', { x: 29, y: 44, width: 15, height: 13, rx: 3, fill: '#9bd6b0' }, null)
+    )
   );
 
-  const figure =
-    el('path', { d: 'M44 340C54 246 92 206 160 206C228 206 266 246 276 340Z', fill: `url(#${gid}-robe)` }, null) +
-    el('path', { d: 'M84 340C94 264 118 228 160 228C202 228 226 264 236 340Z', fill: '#4a1614' }, null) +
-    el('path', { d: 'M98 214L134 252L116 340H84Z', fill: '#d99638', opacity: 0.88 }, null) +
-    el('path', { d: 'M222 214L186 252L204 340H236Z', fill: '#d99638', opacity: 0.88 }, null) +
-    el('path', { d: 'M114 218Q160 246 206 218', fill: 'none', stroke: '#f2c464', 'stroke-width': 3.2, 'stroke-linecap': 'round' }, null) +
-    el('polygon', { points: '160,234 176,256 160,278 144,256', fill: '#e8b044', stroke: '#471d0f', 'stroke-width': 2.5 }, null) +
-    el('polygon', { points: '160,242 169,256 160,270 151,256', fill: '#f05a24' }, null) +
-    el('circle', { cx: 160, cy: 256, r: 4, fill: '#fff0b8' }, null) +
-    el('path', { d: 'M86 178L102 82L158 44L214 82L230 178L198 214H122Z', fill: '#c43e23', stroke: '#591811', 'stroke-width': 2.5 }, null) +
-    el('path', { d: 'M104 172L118 96L158 64L198 96L212 172L190 202H126Z', fill: '#3a1414' }, null) +
-    el('path', { d: 'M106 170L120 96L158 66L196 96L210 170', fill: 'none', stroke: '#ebb249', 'stroke-width': 2.4, 'stroke-linecap': 'round' }, null) +
-    el('path', { d: 'M119 108H195L188 164C181 182 133 182 126 164Z', fill: '#f6e6cd' }, null) +
-    el('ellipse', { cx: 132, cy: 138, rx: 7, ry: 4, fill: '#e5876b', opacity: 0.34 }, null) +
-    el('ellipse', { cx: 182, cy: 138, rx: 7, ry: 4, fill: '#e5876b', opacity: 0.34 }, null) +
-    el('path', { d: 'M119 108C124 84 190 84 195 108C178 96 136 96 119 108Z', fill: '#321618' }, null) +
-    el('path', { d: 'M122 100Q157 86 192 100', fill: 'none', stroke: '#f0ba4c', 'stroke-width': 3, 'stroke-linecap': 'round' }, null) +
-    el('polygon', { points: '157,74 166,90 157,102 148,90', fill: '#f5c252', stroke: '#5c2810', 'stroke-width': 1.6 }, null) +
-    el('circle', { cx: 157, cy: 89, r: 3.2, fill: '#ff5d28' }, null) +
-    el('path', { d: brows, stroke: '#2c1512', 'stroke-width': 3.2, 'stroke-linecap': 'round' }, null) +
-    el('ellipse', { cx: 138, cy: 126, rx: 6.5, ry: singed ? 7.2 : 5.5, fill: '#241210' }, null) +
-    el('ellipse', { cx: 176, cy: 126, rx: 6.5, ry: singed ? 7.2 : 5.5, fill: '#241210' }, null) +
-    el('circle', { cx: 139.5, cy: 124.5, r: 2.6, fill: singed ? '#ffd485' : '#ffcf5c' }, null) +
-    el('circle', { cx: 177.5, cy: 124.5, r: 2.6, fill: singed ? '#ffd485' : '#ffcf5c' }, null) +
-    el('circle', { cx: 136.5, cy: 123, r: 1.1, fill: '#ffffff' }, null) +
-    el('circle', { cx: 174.5, cy: 123, r: 1.1, fill: '#ffffff' }, null) +
-    el('path', { d: smile, fill: 'none', stroke: '#6e2c21', 'stroke-width': 2.6, 'stroke-linecap': 'round' }, null);
+  const eyes = el(
+    'g',
+    { class: 'vesper-eyes' },
+    el('ellipse', { cx: 138, cy: 126, rx: 6.8, ry: singed ? 7.4 : 5.8, fill: '#241210' }, null) +
+      el('ellipse', { cx: 176, cy: 126, rx: 6.8, ry: singed ? 7.4 : 5.8, fill: '#241210' }, null) +
+      el('circle', { cx: 139.6, cy: 124.5, r: 2.7, fill: singed ? '#ffd485' : '#ffd25e' }, null) +
+      el('circle', { cx: 177.6, cy: 124.5, r: 2.7, fill: singed ? '#ffd485' : '#ffd25e' }, null) +
+      el('circle', { cx: 136.4, cy: 123, r: 1.2, fill: '#ffffff' }, null) +
+      el('circle', { cx: 174.4, cy: 123, r: 1.2, fill: '#ffffff' }, null)
+  );
+
+  const figure = el(
+    'g',
+    { class: 'vesper-breathe' },
+    el('path', { d: 'M42 340C52 244 92 204 160 204C228 204 268 244 278 340Z', fill: `url(#${gid}-robe)` }, null) +
+      el('path', { d: 'M84 340C94 264 118 228 160 228C202 228 226 264 236 340Z', fill: '#4a1614' }, null) +
+      el('path', { d: 'M98 214L134 252L116 340H84Z', fill: '#df9c3c', opacity: 0.9 }, null) +
+      el('path', { d: 'M222 214L186 252L204 340H236Z', fill: '#df9c3c', opacity: 0.9 }, null) +
+      el('path', { d: 'M114 218Q160 246 206 218', fill: 'none', stroke: '#f5c969', 'stroke-width': 3.2, 'stroke-linecap': 'round' }, null) +
+      el('polygon', { points: '160,234 176,256 160,278 144,256', fill: '#ebb446', stroke: '#471d0f', 'stroke-width': 2.5 }, null) +
+      el('polygon', { points: '160,242 169,256 160,270 151,256', fill: '#f25d24' }, null) +
+      el('circle', { class: 'vesper-brooch-glow', cx: 160, cy: 256, r: 4.2, fill: '#fff3be' }, null) +
+      el('path', { d: 'M86 178L102 82L158 44L214 82L230 178L198 214H122Z', fill: '#c94024', stroke: '#591811', 'stroke-width': 2.5 }, null) +
+      el('path', { d: 'M104 172L118 96L158 64L198 96L212 172L190 202H126Z', fill: '#3a1414' }, null) +
+      el('path', { d: 'M106 170L120 96L158 66L196 96L210 170', fill: 'none', stroke: '#f0b84d', 'stroke-width': 2.5, 'stroke-linecap': 'round' }, null) +
+      el('path', { d: 'M119 108H195L188 164C181 182 133 182 126 164Z', fill: '#f6e6cd' }, null) +
+      el('ellipse', { cx: 132, cy: 138, rx: 7.5, ry: 4.2, fill: '#e5876b', opacity: 0.36 }, null) +
+      el('ellipse', { cx: 182, cy: 138, rx: 7.5, ry: 4.2, fill: '#e5876b', opacity: 0.36 }, null) +
+      el('path', { d: 'M119 108C124 84 190 84 195 108C178 96 136 96 119 108Z', fill: '#321618' }, null) +
+      el('path', { d: 'M122 100Q157 86 192 100', fill: 'none', stroke: '#f2be50', 'stroke-width': 3, 'stroke-linecap': 'round' }, null) +
+      el('polygon', { points: '157,74 166,90 157,102 148,90', fill: '#f7c654', stroke: '#5c2810', 'stroke-width': 1.6 }, null) +
+      el('circle', { cx: 157, cy: 89, r: 3.4, fill: '#ff5d28' }, null) +
+      el('path', { d: brows, stroke: '#2c1512', 'stroke-width': 3.3, 'stroke-linecap': 'round' }, null) +
+      eyes +
+      el('path', { d: smile, fill: 'none', stroke: '#6e2c21', 'stroke-width': 2.7, 'stroke-linecap': 'round' }, null)
+  );
 
   const soot = singed
-    ? el('ellipse', { cx: 174, cy: 150, rx: 9, ry: 5, fill: '#3a2c29', opacity: 0.45 }, null) +
-      el('path', { d: 'M196 76C204 62 192 52 204 38', fill: 'none', stroke: '#d8cfc4', 'stroke-width': 3, 'stroke-linecap': 'round', opacity: 0.65 }, null) +
-      el('path', { d: 'M210 88C218 76 208 66 218 54', fill: 'none', stroke: '#d8cfc4', 'stroke-width': 2.2, 'stroke-linecap': 'round', opacity: 0.5 }, null)
+    ? el('ellipse', { cx: 174, cy: 150, rx: 9.5, ry: 5.2, fill: '#3a2c29', opacity: 0.48 }, null) +
+      el('path', { class: 'vesper-smoke', d: 'M196 76C204 62 192 52 204 38', fill: 'none', stroke: '#e5dbd0', 'stroke-width': 3.2, 'stroke-linecap': 'round', opacity: 0.7 }, null) +
+      el('path', { class: 'vesper-smoke', d: 'M210 88C218 76 208 66 218 54', fill: 'none', stroke: '#e5dbd0', 'stroke-width': 2.3, 'stroke-linecap': 'round', opacity: 0.55 }, null)
     : '';
 
   const lantern = el(
     'g',
-    { transform: 'translate(226, 214)' },
-    el('circle', { cx: 26, cy: 48, r: 34, fill: '#ffb84d', opacity: 0.24 }, null) +
-      el('path', { d: 'M16 14C16 4 36 4 36 14', fill: 'none', stroke: '#e8b24c', 'stroke-width': 3, 'stroke-linecap': 'round' }, null) +
-      el('rect', { x: 10, y: 14, width: 32, height: 7, rx: 3, fill: '#b87826', stroke: '#3b1d0c', 'stroke-width': 1.6 }, null) +
+    { class: 'vesper-lantern', transform: 'translate(224, 212)' },
+    el('circle', { class: 'vesper-lantern-halo', cx: 26, cy: 48, r: 38, fill: '#ffc359', opacity: 0.3 }, null) +
+      el('path', { d: 'M16 14C16 4 36 4 36 14', fill: 'none', stroke: '#ebb650', 'stroke-width': 3, 'stroke-linecap': 'round' }, null) +
+      el('rect', { x: 10, y: 14, width: 32, height: 7, rx: 3, fill: '#be7e28', stroke: '#3b1d0c', 'stroke-width': 1.6 }, null) +
       el('path', { d: 'M12 21H40L36 66H16Z', fill: `url(#${gid}-glow)`, stroke: '#47210d', 'stroke-width': 2 }, null) +
-      el('path', { d: 'M26 28C32 36 33 46 26 56C19 46 20 36 26 28Z', fill: '#fff8de' }, null) +
-      el('rect', { x: 11, y: 66, width: 30, height: 8, rx: 3, fill: '#b87826', stroke: '#3b1d0c', 'stroke-width': 1.6 }, null)
+      el('path', { class: 'vesper-lantern-flame', d: 'M26 27C33 36 33 47 26 57C19 47 19 36 26 27Z', fill: '#fffbe6' }, null) +
+      el('rect', { x: 11, y: 66, width: 30, height: 8, rx: 3, fill: '#be7e28', stroke: '#3b1d0c', 'stroke-width': 1.6 }, null)
   );
 
   const rail =
     el('rect', { x: 0, y: 314, width: 320, height: 26, fill: '#173834' }, null) +
-    el('line', { x1: 0, y1: 314, x2: 320, y2: 314, stroke: '#e0b05a', 'stroke-width': 2 }, null);
+    el('line', { x1: 0, y1: 314, x2: 320, y2: 314, stroke: '#e6b65e', 'stroke-width': 2 }, null);
 
   return el(
     'svg',
-    { class: 'vesper-portrait-svg', viewBox: '0 0 320 340', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' },
+    { class: 'vesper-hero-svg', viewBox: '0 0 320 340', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' },
     defs + alcove + sparks + leftCard + rightCard + figure + soot + lantern + rail
   );
 }
 
 /**
- * Compact 64x64 rival & challenger medallion emblems.
+ * Compact 64x64 rival & challenger medallion emblems with reactive Vesper mood.
+ * Rival mood: 'calm' | 'smug' | 'shocked' | 'fury'
  */
-export function buildMedallionSvg(role = 'rival') {
+export function buildMedallionSvg(role = 'rival', mood = 'calm') {
   if (role === 'rival') {
+    const shocked = mood === 'shocked';
+    const fury = mood === 'fury';
+    const browPath = shocked
+      ? 'M24.8 29.2L30 27.6M39.2 29.2L34 27.6'
+      : fury
+        ? 'M24.6 27.2L30.4 30.8M39.4 27.2L33.6 30.8'
+        : 'M25.5 28.5L30 30M38.5 28.5L34 30';
+    const mouthPath = shocked
+      ? 'M29.4 37.8C31.2 36.2 32.8 36.2 34.6 37.8'
+      : mood === 'smug'
+        ? 'M28.2 36.6C31 38.6 34 38.2 36.2 35.8'
+        : 'M29 36.8C31 38 33.5 37.8 35.2 36.4';
+    const eyeFill = fury ? '#ff6a2e' : '#ffb84d';
+
     return el(
       'svg',
-      { width: 64, height: 64, viewBox: '0 0 64 64', 'aria-hidden': 'true' },
+      { width: 64, height: 64, viewBox: '0 0 64 64', 'aria-hidden': 'true', class: 'medallion-svg' },
       el(
         'defs',
         {},
         el(
           'radialGradient',
           { id: 'med-rival', cx: '50%', cy: '35%', r: '65%' },
-          el('stop', { offset: '0%', 'stop-color': '#7c281c' }, null) +
+          el('stop', { offset: '0%', 'stop-color': fury ? '#b33418' : '#7c281c' }, null) +
             el('stop', { offset: '65%', 'stop-color': '#38161a' }, null) +
             el('stop', { offset: '100%', 'stop-color': '#1b0c10' }, null)
         )
       ) +
         el('circle', { cx: 32, cy: 32, r: 31, fill: 'url(#med-rival)' }, null) +
+        el('circle', { cx: 32, cy: 24, r: 18, fill: fury ? '#ff8b3d' : '#f07b3f', opacity: fury ? 0.34 : 0.2 }, null) +
         el('path', { d: 'M8 62C12 45 20 39 32 39C44 39 52 45 56 62Z', fill: '#70231c' }, null) +
         el('path', { d: 'M15 36L20 15L32 7L44 15L49 36L43 44H21Z', fill: '#c23d23' }, null) +
         el('path', { d: 'M20 35L24 19L32 13L40 19L44 35L40 42H24Z', fill: '#3f1717' }, null) +
         el('path', { d: 'M23 26H41L38.5 39C36.5 41.5 27.5 41.5 25.5 39Z', fill: '#f5e6cf' }, null) +
-        el('path', { d: 'M25.5 28.5L30 30M38.5 28.5L34 30', stroke: '#2c1714', 'stroke-width': 1.6, 'stroke-linecap': 'round' }, null) +
-        el('circle', { cx: 28, cy: 32, r: 2.2, fill: '#2c1714' }, null) +
-        el('circle', { cx: 36, cy: 32, r: 2.2, fill: '#2c1714' }, null) +
-        el('circle', { cx: 28.6, cy: 31.3, r: 0.85, fill: '#ffb84d' }, null) +
-        el('circle', { cx: 36.6, cy: 31.3, r: 0.85, fill: '#ffb84d' }, null) +
-        el('path', { d: 'M29 36.8C31 38 33.5 37.8 35.2 36.4', fill: 'none', stroke: '#6b2e24', 'stroke-width': 1.3, 'stroke-linecap': 'round' }, null) +
+        el('path', { d: browPath, stroke: '#2c1714', 'stroke-width': 1.6, 'stroke-linecap': 'round' }, null) +
+        el(
+          'g',
+          { class: 'medallion-eyes' },
+          el('circle', { cx: 28, cy: 32, r: shocked ? 2.6 : 2.2, fill: '#2c1714' }, null) +
+            el('circle', { cx: 36, cy: 32, r: shocked ? 2.6 : 2.2, fill: '#2c1714' }, null) +
+            el('circle', { cx: 28.6, cy: 31.3, r: 0.9, fill: eyeFill }, null) +
+            el('circle', { cx: 36.6, cy: 31.3, r: 0.9, fill: eyeFill }, null)
+        ) +
+        el('path', { d: mouthPath, fill: 'none', stroke: '#6b2e24', 'stroke-width': 1.35, 'stroke-linecap': 'round' }, null) +
         el('polygon', { points: '32,12 36,18 32,22 28,18', fill: '#f2b844' }, null) +
         el('polygon', { points: '32,44 36,50 32,56 28,50', fill: '#f2b844', stroke: '#4f2213', 'stroke-width': 1.2 }, null)
     );
   }
   return el(
     'svg',
-    { width: 56, height: 56, viewBox: '0 0 64 64', 'aria-hidden': 'true' },
+    { width: 56, height: 56, viewBox: '0 0 64 64', 'aria-hidden': 'true', class: 'medallion-svg' },
     el(
       'defs',
       {},
@@ -647,7 +709,7 @@ export function renderCardIllustration(card) {
   const frameStroke = el('rect', { x: 1, y: 1, width: 118, height: 80, rx: 5, fill: 'none', stroke: 'rgba(255,244,218,0.28)', 'stroke-width': 1.2 }, null);
   return el(
     'svg',
-    { class: 'art-canvas', viewBox: '0 0 120 82', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' },
+    { class: 'card-art-svg', viewBox: '0 0 120 82', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' },
     renderBackdropLayer(card.element, gradId) + painter() + frameStroke
   );
 }

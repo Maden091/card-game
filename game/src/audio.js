@@ -1,5 +1,6 @@
 /**
- * Ember Duel — Offline WebAudio synthesizer for tabletop feedback.
+ * Ember Duel v4 — Offline WebAudio synthesizer for tactile tabletop feedback.
+ * 100% mute-safe, zero external assets.
  */
 
 export class HearthSynth {
@@ -47,28 +48,61 @@ export class HearthSynth {
     osc.stop(t0 + len + 0.02);
   }
 
+  #sparkNoise({ len = 0.09, vol = 0.06, highpass = 1200, offset = 0 } = {}) {
+    const ctx = this.#readyContext();
+    if (!ctx) return;
+    const sampleRate = ctx.sampleRate;
+    const frames = Math.max(1, Math.floor(sampleRate * len));
+    const buffer = ctx.createBuffer(1, frames, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < frames; i += 1) {
+      const decay = 1 - i / frames;
+      data[i] = (Math.random() * 2 - 1) * decay * decay;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = highpass;
+    const env = ctx.createGain();
+    const t0 = ctx.currentTime + offset;
+    env.gain.setValueAtTime(vol, t0);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(ctx.destination);
+    src.start(t0);
+    src.stop(t0 + len + 0.01);
+  }
+
   #arpeggio(notes, stepSec, opts = {}) {
     notes.forEach((hz, idx) => {
       this.#voice(hz, {
         ...opts,
-        offset: idx * stepSec,
+        offset: (opts.offset || 0) + idx * stepSec,
         len: (opts.len || 0.18) + idx * 0.025,
       });
     });
   }
 
+  hoverTick() {
+    this.#voice(640, { glideTo: 720, wave: 'sine', len: 0.032, vol: 0.03 });
+  }
+
   cardSnap() {
-    this.#voice(255, { glideTo: 425, len: 0.09, vol: 0.1 });
-    this.#voice(138, { glideTo: 84, wave: 'sine', len: 0.1, vol: 0.13, offset: 0.022 });
+    this.#voice(265, { glideTo: 450, len: 0.085, vol: 0.105 });
+    this.#voice(142, { glideTo: 82, wave: 'sine', len: 0.11, vol: 0.135, offset: 0.02 });
+    this.#sparkNoise({ len: 0.05, vol: 0.045, highpass: 1800 });
   }
 
   castWhoosh() {
-    this.#voice(355, { glideTo: 745, wave: 'sine', len: 0.16, vol: 0.095 });
-    this.#voice(530, { glideTo: 1010, len: 0.15, vol: 0.075, offset: 0.04 });
+    this.#voice(355, { glideTo: 760, wave: 'sine', len: 0.16, vol: 0.095 });
+    this.#voice(530, { glideTo: 1040, len: 0.15, vol: 0.075, offset: 0.038 });
+    this.#sparkNoise({ len: 0.11, vol: 0.05, highpass: 1400, offset: 0.02 });
   }
 
   tapClick() {
-    this.#voice(535, { glideTo: 645, wave: 'sine', len: 0.05, vol: 0.065 });
+    this.#voice(540, { glideTo: 660, wave: 'sine', len: 0.048, vol: 0.065 });
   }
 
   chainChime(level = 1) {
@@ -77,10 +111,23 @@ export class HearthSynth {
       2: [587.33, 739.99, 880.0, 1174.66],
       3: [659.25, 830.61, 987.77, 1318.51, 1567.98],
     };
-    this.#arpeggio(scales[level] || scales[1], 0.05, {
+    this.#arpeggio(scales[level] || scales[1], 0.048, {
       len: 0.17,
-      vol: 0.095 + Math.min(0.045, level * 0.014),
+      vol: 0.095 + Math.min(0.05, level * 0.015),
     });
+    if (level >= 3) {
+      this.#sparkNoise({ len: 0.16, vol: 0.075, highpass: 900, offset: 0.1 });
+      this.#voice(196, { glideTo: 98, wave: 'sawtooth', len: 0.24, vol: 0.09, offset: 0.08 });
+    }
+  }
+
+  hearthShiftCue() {
+    this.#arpeggio([293.66, 440.0, 587.33, 739.99], 0.055, {
+      wave: 'triangle',
+      len: 0.22,
+      vol: 0.095,
+    });
+    this.#sparkNoise({ len: 0.14, vol: 0.055, highpass: 1600, offset: 0.04 });
   }
 
   furyFanfare() {
@@ -90,36 +137,46 @@ export class HearthSynth {
         wave: idx === 0 ? 'sawtooth' : 'triangle',
         len: 0.25,
         vol: idx === 0 ? 0.085 : 0.11,
-        offset: idx * 0.06,
+        offset: idx * 0.058,
       });
     });
+    this.#sparkNoise({ len: 0.15, vol: 0.065, highpass: 1100, offset: 0.06 });
   }
 
   clashSwing() {
-    this.#voice(275, { glideTo: 105, wave: 'sawtooth', len: 0.125, vol: 0.085 });
+    this.#voice(280, { glideTo: 102, wave: 'sawtooth', len: 0.125, vol: 0.085 });
   }
 
   impactThud(big = false) {
-    this.#voice(big ? 155 : 215, {
-      glideTo: big ? 42 : 78,
-      len: big ? 0.24 : 0.14,
-      vol: big ? 0.19 : 0.125,
+    this.#voice(big ? 150 : 215, {
+      glideTo: big ? 40 : 76,
+      len: big ? 0.25 : 0.14,
+      vol: big ? 0.2 : 0.125,
     });
     if (big) {
-      this.#voice(90, { glideTo: 35, wave: 'sine', len: 0.25, vol: 0.17, offset: 0.02 });
+      this.#voice(88, { glideTo: 34, wave: 'sine', len: 0.26, vol: 0.175, offset: 0.02 });
+      this.#sparkNoise({ len: 0.12, vol: 0.08, highpass: 700 });
     }
   }
 
   mendChord() {
-    this.#arpeggio([392.0, 493.88], 0.07, { wave: 'sine', len: 0.15, vol: 0.09 });
+    this.#arpeggio([392.0, 493.88, 587.33], 0.06, { wave: 'sine', len: 0.15, vol: 0.085 });
   }
 
   turnBell() {
-    this.#voice(330, { glideTo: 260, len: 0.13, vol: 0.09 });
+    this.#voice(330, { glideTo: 262, len: 0.13, vol: 0.088 });
+  }
+
+  tauntPip() {
+    this.#voice(420, { glideTo: 495, wave: 'triangle', len: 0.065, vol: 0.045 });
   }
 
   victoryTheme() {
-    this.#arpeggio([392.0, 493.88, 587.33, 783.99, 987.77], 0.085, { len: 0.23, vol: 0.11 });
+    this.#arpeggio([392.0, 493.88, 587.33, 783.99, 987.77, 1174.66], 0.075, {
+      len: 0.24,
+      vol: 0.11,
+    });
+    this.#sparkNoise({ len: 0.18, vol: 0.06, highpass: 1900, offset: 0.18 });
   }
 
   defeatTheme() {

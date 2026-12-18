@@ -7,41 +7,16 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <main id="table-root" class="table-root">
-    <!-- Subtle GPU-composited rising hearth embers -->
+  <main id="table-root" class="table-root" data-weather="calm">
+    <!-- Subtle parallax warm hearth glow & rising ember motes -->
+    <div class="hearth-parallax" aria-hidden="true"></div>
     <div id="ambient-embers" class="ambient-embers" aria-hidden="true"></div>
 
     <!-- Rival Row -->
     <header class="top-strip">
       <div class="rival-cluster">
         <button id="ai-portrait" class="hero-plate hero-plate-rival" type="button" title="Target Vesper">
-          <span class="portrait-medallion portrait-medallion-rival" aria-hidden="true">
-            <svg width="64" height="64" viewBox="0 0 64 64">
-              <defs>
-                <radialGradient id="vesper-med-bg" cx="50%" cy="35%" r="65%">
-                  <stop offset="0%" stop-color="#7c281c"/>
-                  <stop offset="65%" stop-color="#38161a"/>
-                  <stop offset="100%" stop-color="#1b0c10"/>
-                </radialGradient>
-              </defs>
-              <circle cx="32" cy="32" r="31" fill="url(#vesper-med-bg)"/>
-              <circle cx="32" cy="24" r="18" fill="#f07b3f" opacity="0.2"/>
-              <path d="M8 62C12 45 20 39 32 39C44 39 52 45 56 62Z" fill="#70231c"/>
-              <path d="M16 62C19 49 24 44 32 44C40 44 45 49 48 62Z" fill="#9c3222"/>
-              <path d="M15 36L20 15L32 7L44 15L49 36L43 44H21Z" fill="#c23d23"/>
-              <path d="M20 35L24 19L32 13L40 19L44 35L40 42H24Z" fill="#3f1717"/>
-              <path d="M23 26H41L38.5 39C36.5 41.5 27.5 41.5 25.5 39Z" fill="#f5e6cf"/>
-              <path d="M25.5 28.5L30 30M38.5 28.5L34 30" stroke="#2c1714" stroke-width="1.6" stroke-linecap="round"/>
-              <circle cx="28" cy="32" r="2.2" fill="#2c1714"/>
-              <circle cx="36" cy="32" r="2.2" fill="#2c1714"/>
-              <circle cx="28.6" cy="31.3" r="0.85" fill="#ffb84d"/>
-              <circle cx="36.6" cy="31.3" r="0.85" fill="#ffb84d"/>
-              <path d="M29 36.8C31 38 33.5 37.8 35.2 36.4" fill="none" stroke="#6b2e24" stroke-width="1.3" stroke-linecap="round"/>
-              <polygon points="32,12 36,18 32,22 28,18" fill="#f2b844"/>
-              <polygon points="32,44 36,50 32,56 28,50" fill="#f2b844" stroke="#4f2213" stroke-width="1.2"/>
-              <circle cx="32" cy="50" r="2.2" fill="#ff6733"/>
-            </svg>
-          </span>
+          <span id="ai-medallion" class="portrait-medallion portrait-medallion-rival" aria-hidden="true"></span>
           <span class="hero-readout">
             <span class="hero-name-row">
               <span class="duelist-name">Vesper</span>
@@ -60,7 +35,7 @@
             <span class="hero-sub-meta">
               <span id="ai-embers" class="ember-row ember-row-compact" aria-label="Rival embers"></span>
               <span class="meta-chip">Deck <strong id="ai-deck-count">21</strong></span>
-              <span id="ai-fury-badge" class="fury-pill" title="Ignites at 9 HP or less: +2 Embers & draw 1">Fury ≤9</span>
+              <span id="ai-fury-badge" class="fury-pill" title="Ignites at 9 HP or less: +2 Embers &amp; draw 1">Fury ≤9</span>
               <span id="ai-chain-chip" class="meta-chain-chip" hidden>Chain ×1</span>
             </span>
           </span>
@@ -84,8 +59,8 @@
       </div>
     </header>
 
-    <!-- Dedicated 3-Step Teaching Ribbon Rail (always visible, never overlapped by clash banner) -->
-    <nav class="teach-rail" aria-label="Turn status and Kindle Chain steps">
+    <!-- Dedicated 3-Step Teaching Ribbon + Active Hearth Shift Weather Rail -->
+    <nav class="teach-rail" aria-label="Turn status, Kindle Chain steps, and Hearth Shift">
       <span id="turn-badge" class="turn-badge">Turn 1 · Your turn</span>
 
       <div id="hint-ribbon" class="hint-ribbon" aria-label="How Kindle Chains work">
@@ -107,7 +82,10 @@
 
       <span id="target-prompt" class="target-prompt" hidden></span>
 
-      <span class="teach-goal">Goal: Drop Vesper to 0 HP</span>
+      <div id="shift-pill" class="shift-pill" title="A Hearth Shift alters both duelists' turns every 2 rounds starting Turn 3">
+        <span id="shift-pill-icon" class="shift-pill-icon" aria-hidden="true"></span>
+        <span id="shift-pill-text">Next Shift: Turn 3</span>
+      </div>
     </nav>
 
     <!-- Central Shared Battle Arena -->
@@ -138,34 +116,7 @@
     <footer class="bottom-strip">
       <div class="player-panel">
         <div id="player-portrait" class="hero-plate hero-plate-player">
-          <span class="portrait-medallion portrait-medallion-player" aria-hidden="true">
-            <svg width="56" height="56" viewBox="0 0 64 64">
-              <defs>
-                <radialGradient id="player-med-bg" cx="50%" cy="35%" r="65%">
-                  <stop offset="0%" stop-color="#256d6e"/>
-                  <stop offset="65%" stop-color="#133d40"/>
-                  <stop offset="100%" stop-color="#0b2426"/>
-                </radialGradient>
-              </defs>
-              <circle cx="32" cy="32" r="31" fill="url(#player-med-bg)"/>
-              <circle cx="32" cy="24" r="18" fill="#f2c464" opacity="0.18"/>
-              <path d="M8 62C12 45 20 39 32 39C44 39 52 45 56 62Z" fill="#1d5657"/>
-              <path d="M16 62C19 49 25 45 32 45C39 45 45 49 48 62Z" fill="#2d7774"/>
-              <path d="M14 49C18 44 24 42 28 43L23 51Z" fill="#d99f42"/>
-              <path d="M50 49C46 44 40 42 36 43L41 51Z" fill="#d99f42"/>
-              <path d="M21 41Q32 48 43 41L41 48Q32 53 23 48Z" fill="#c95628"/>
-              <path d="M19 28C19 14 45 14 45 28L43 34H21Z" fill="#4f331c"/>
-              <ellipse cx="32" cy="29" rx="10.5" ry="11.5" fill="#f7e9d3"/>
-              <path d="M21 26C23 16 41 16 43 26C38 21 26 21 21 26Z" fill="#5e3c20"/>
-              <path d="M22 23Q32 19 42 23" fill="none" stroke="#e8b44c" stroke-width="2.2" stroke-linecap="round"/>
-              <circle cx="32" cy="21" r="2.1" fill="#ffcf5c"/>
-              <circle cx="28" cy="29.5" r="1.9" fill="#1e1b18"/>
-              <circle cx="36" cy="29.5" r="1.9" fill="#1e1b18"/>
-              <circle cx="28.6" cy="28.9" r="0.65" fill="#fff"/>
-              <circle cx="36.6" cy="28.9" r="0.65" fill="#fff"/>
-              <path d="M28.5 34.8C30.8 36.4 33.2 36.4 35.5 34.8" fill="none" stroke="#5c3d28" stroke-width="1.4" stroke-linecap="round"/>
-            </svg>
-          </span>
+          <span id="player-medallion" class="portrait-medallion portrait-medallion-player" aria-hidden="true"></span>
           <span class="hero-readout">
             <span class="hero-name-row">
               <span class="duelist-name">You</span>
@@ -183,7 +134,7 @@
             </span>
             <span class="hero-sub-meta">
               <span class="meta-chip">Deck <strong id="player-deck-count">21</strong></span>
-              <span id="player-fury-badge" class="fury-pill" title="Ignites at 9 HP or less: +2 Embers & draw 1">Fury ≤9</span>
+              <span id="player-fury-badge" class="fury-pill" title="Ignites at 9 HP or less: +2 Embers &amp; draw 1">Fury ≤9</span>
               <span id="board-suits-row" class="board-suits-row" title="Active board suits for Kindle"></span>
             </span>
           </span>
@@ -222,8 +173,9 @@
       <div id="player-hand" class="player-hand" aria-label="Your hand"></div>
     </footer>
 
-    <!-- Slim Center Clash Banner (aligned strictly over divider so cards never clip) -->
+    <!-- Dramatic Center Clash Banner (nested cleanly over divider) -->
     <div id="event-banner" class="event-banner" hidden aria-live="polite">
+      <span class="event-banner-flare" aria-hidden="true"></span>
       <span id="event-banner-kicker" class="event-banner-kicker">Flame Resonance</span>
       <span id="event-banner-title" class="event-banner-title">KINDLE CHAIN ×3 · 2 BURN</span>
     </div>
@@ -234,11 +186,13 @@
     <!-- Floating Damage & Status Numbers -->
     <div id="floater-layer" class="floater-layer" aria-hidden="true"></div>
 
-    <!-- Title Screen Overlay (Big Hero Character Art + One-Line Promise + Obvious PLAY CTA) -->
-    <section id="title-overlay" class="overlay" aria-label="Title screen">
+    <!-- Title Screen Overlay: Alive 5-Second Hook (Animated Vesper + Rising Embers + Floating Hero Cards + Pulsing Play CTA) -->
+    <section id="title-overlay" class="overlay overlay-title" aria-label="Title screen">
+      <div id="title-embers" class="title-embers" aria-hidden="true"></div>
       <div class="plaque title-plaque">
         <div class="title-hero-frame">
           <div id="title-vesper-art" class="title-vesper-art"></div>
+          <div class="title-hero-embers" id="title-hero-embers" aria-hidden="true"></div>
           <div class="title-hero-caption">
             <span class="caption-name">Vesper</span>
             <span class="caption-role">Keeper of the Hearth</span>
@@ -254,7 +208,7 @@
           </div>
 
           <h1 class="plaque-title">Ember Duel</h1>
-          <p class="plaque-promise">Match elemental suits on the felt to ignite ×3 Kindle Chains and drop Vesper from 20 HP to 0.</p>
+          <p class="plaque-promise">Match elemental suits on the felt to ignite ×3 Kindle Chains, ride Hearth Shifts, and drop Vesper from 20 HP to 0.</p>
 
           <!-- 3-Step Visual Loop Preview -->
           <div class="title-steps" aria-label="Three step loop">
@@ -275,25 +229,26 @@
             <div class="title-step">
               <span class="title-step-num">3</span>
               <div>
-                <strong>Chain ×3 burns</strong>
-                <span>Blast 2 direct Hearth Burn</span>
+                <strong>Chain ×3 &amp; Shifts</strong>
+                <span>2 Burn + tavern round twists</span>
               </div>
             </div>
           </div>
 
-          <!-- Signature Illustrated Cards Strip -->
+          <!-- Dynamic Floating Hero Cards Stage -->
           <div id="title-card-fan" class="title-card-strip" aria-hidden="true"></div>
 
           <div class="title-cta-row">
-            <button id="play-btn" class="primary-cta" type="button">Play duel</button>
+            <button id="play-btn" class="primary-cta cta-pulse" type="button">Play duel</button>
             <span class="title-keys">1–5 play · Enter end turn · M sound</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Victory / Defeat Overlay with Expressive Vesper Portrait & Personality -->
-    <section id="end-overlay" class="overlay" hidden aria-label="Duel result">
+    <!-- Victory / Defeat Overlay with Ember Confetti & Expressive Vesper Portrait -->
+    <section id="end-overlay" class="overlay overlay-end" hidden aria-label="Duel result">
+      <div id="confetti-layer" class="confetti-layer" aria-hidden="true"></div>
       <div class="plaque end-plaque">
         <div class="end-hero-col">
           <div id="end-vesper-art" class="end-vesper-art"></div>
@@ -305,7 +260,7 @@
           <h2 id="end-title" class="plaque-title">You extinguished Vesper</h2>
           <p id="end-subtitle" class="plaque-promise"></p>
           <div id="end-stats" class="end-stats"></div>
-          <button id="rematch-btn" class="primary-cta" type="button">Play rematch</button>
+          <button id="rematch-btn" class="primary-cta cta-pulse" type="button">Play rematch</button>
           <p class="plaque-footnote">Press Enter for an instant rematch</p>
         </div>
       </div>
@@ -319,9 +274,10 @@
           <button id="close-rules-btn" class="rules-close" type="button">Close</button>
         </div>
         <ul class="rules-list">
-          <li><strong>Win condition:</strong> Both duelists start at 20 HP. Reduce Vesper to 0 HP to win the hearth.</li>
+          <li><strong>Win condition:</strong> Both duelists start at 20 HP. Reduce Vesper to 0 HP to claim the hearth.</li>
           <li><strong>Embers:</strong> Start at 3 Embers and gain +1 max Ember each turn up to 6.</li>
           <li><strong>Kindle Chain:</strong> Play a card matching an ally's suit on your board (or a golden <strong>Hearth Wild</strong> card) to climb <strong>×1 (+1 Ember)</strong>, <strong>×2 (+1 Ember &amp; +1/+1)</strong>, and <strong>×3 (+1 Ember, +1/+1 &amp; 2 Burn)</strong>.</li>
+          <li><strong>Hearth Shifts (every 2 turns from Turn 3):</strong> Symmetric tavern twists shake up the round — <em>Ember Surge</em> (+1 Ember), <em>Cinder Gust</em> (first unit gains Swift), and <em>Hearth Glow</em> (+2 HP &amp; first Kindle +1 ATK).</li>
           <li><strong>Hearth Fury (comeback):</strong> The first time a duelist drops to 9 HP or below, they draw 1 card and gain +2 bonus Embers on their next turn.</li>
           <li><strong>Traits:</strong> <strong>Swift</strong> attacks immediately. <strong>Ward</strong> must be attacked before striking the rival directly.</li>
         </ul>

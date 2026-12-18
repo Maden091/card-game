@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DossierError, buildDossier } from './vendor/makefun-game.ts';
 
@@ -21,6 +21,8 @@ const CORE_FILES = [
   'src/cards.js',
   'src/audio.js',
 ];
+
+const REQUIRED_SCREENSHOTS = ['1-table.jpg', '2-title.jpg', '3-victory.jpg'];
 
 interface TreeSummary {
   fileCount: number;
@@ -63,7 +65,7 @@ function mirrorPlainDirectory(srcDir: string, dstDir: string): TreeSummary {
 
 function verifyOfflineBundle(gameDir: string): void {
   const networkRef = /https?:\/\/|\/\/[a-z0-9.-]+\.[a-z]{2,}/i;
-  for (const rel of ['index.html', 'styles.css']) {
+  for (const rel of CORE_FILES) {
     const body = readFileSync(join(gameDir, rel), 'utf8');
     if (networkRef.test(body)) {
       throw new Error(`External URL found in game/${rel}; Ember Duel must run 100% offline.`);
@@ -71,7 +73,52 @@ function verifyOfflineBundle(gameDir: string): void {
   }
 }
 
-const REQUIRED_SCREENSHOTS = ['1-table.jpg', '2-title.jpg', '3-victory.jpg'];
+function verifyModuleWiring(gameDir: string): void {
+  const srcDir = join(gameDir, 'src');
+  const exportMap = new Map<string, Set<string>>();
+
+  for (const rel of CORE_FILES.filter((f) => f.endsWith('.js'))) {
+    const filePath = join(gameDir, rel);
+    const body = readFileSync(filePath, 'utf8');
+    const exports = new Set<string>();
+    const exportRe = /export\s+(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/g;
+    let m: RegExpExecArray | null;
+    while ((m = exportRe.exec(body)) !== null) {
+      exports.add(m[1]);
+    }
+    exportMap.set(resolve(filePath), exports);
+  }
+
+  const importRe = /import\s*\{([^}]+)\}\s*from\s*['"](\.[^'"]+)['"]/g;
+  for (const rel of CORE_FILES.filter((f) => f.endsWith('.js'))) {
+    const filePath = join(gameDir, rel);
+    const body = readFileSync(filePath, 'utf8');
+    let m: RegExpExecArray | null;
+    while ((m = importRe.exec(body)) !== null) {
+      const targetPath = resolve(dirname(filePath), m[2]);
+      if (!targetPath.startsWith(resolve(srcDir)) || !existsSync(targetPath)) {
+        throw new Error(`Unresolved ES module import "${m[2]}" in game/${rel}`);
+      }
+      const targetExports = exportMap.get(targetPath);
+      const names = m[1]
+        .split(',')
+        .map((part) => part.trim().split(/\s+as\s+/)[0]?.trim())
+        .filter(Boolean);
+      for (const name of names) {
+        if (!targetExports || !targetExports.has(name)) {
+          throw new Error(`Broken ES import "${name}" from "${m[2]}" in game/${rel}`);
+        }
+      }
+    }
+  }
+}
+
+function assertOutputOutsideEntry(outRoot: string, entryRoot: string): void {
+  const rel = relative(entryRoot, outRoot);
+  if (rel === '' || (!rel.startsWith('..') && rel !== '..')) {
+    throw new Error(`MAKEFUN_OUTPUT_DIR (${outRoot}) cannot live inside the repository root (${entryRoot}).`);
+  }
+}
 
 function assertValidJpeg(filePath: string): void {
   const buf = readFileSync(filePath);
@@ -88,6 +135,7 @@ function validateEntryTree(gameDir: string, shotsDir: string): void {
     }
   }
   verifyOfflineBundle(gameDir);
+  verifyModuleWiring(gameDir);
 
   if (!existsSync(shotsDir)) {
     throw new Error(`Missing screenshots directory: ${shotsDir}`);
@@ -117,9 +165,7 @@ function validateEntryTree(gameDir: string, shotsDir: string): void {
 }
 
 function run(): void {
-  if (OUT_ROOT === ENTRY_ROOT) {
-    throw new Error('MAKEFUN_OUTPUT_DIR cannot target the repository root.');
-  }
+  assertOutputOutsideEntry(OUT_ROOT, ENTRY_ROOT);
 
   const gameDir = join(ENTRY_ROOT, 'game');
   const shotsDir = join(ENTRY_ROOT, 'screenshots');
@@ -133,7 +179,7 @@ function run(): void {
   writeFileSync(join(OUT_ROOT, 'dossier.json'), dossier);
 
   console.log(
-    `Packaged Ember Duel v3 -> ${OUT_ROOT} ` +
+    `Packaged Ember Duel v4 -> ${OUT_ROOT} ` +
       `(game: ${gameInfo.fileCount} files / ${gameInfo.byteCount} B, ` +
       `screenshots: ${shotInfo.fileCount} files / ${shotInfo.byteCount} B, ` +
       `dossier: ${dossier.length} B)`
