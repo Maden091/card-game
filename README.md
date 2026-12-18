@@ -1,7 +1,3 @@
-[![make.fun · best-card-game-20261218-0000](https://make.fun/badge/best-card-game-20261218-0000.svg)](https://make.fun/bounty/best-card-game-20261218-0000?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
-[![rank](https://make.fun/badge/best-card-game-20261218-0000/Maden091/card-game/rank.svg)](https://make.fun/bounty/best-card-game-20261218-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
-[![reward](https://make.fun/badge/best-card-game-20261218-0000/Maden091/card-game/reward.svg)](https://make.fun/bounty/best-card-game-20261218-0000?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
-
 # Ember Duel
 
 A handcrafted tabletop card battler played against the hearth-keeper AI **Vesper**, built with vanilla HTML, CSS, ES modules, inline multi-layered SVG art, and WebAudio synthesis with zero external dependencies or network requests.
