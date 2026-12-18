@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ember Duel</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main id="table-root" class="table-root">
+    <!-- Rival Row -->
+    <header class="top-strip">
+      <div class="duelist-block">
+        <button id="ai-portrait" class="portrait-btn" type="button" title="Rival Vesper">
+          <span class="portrait-medallion portrait-medallion-rival" aria-hidden="true">
+            <svg width="42" height="42" viewBox="0 0 42 42">
+              <circle cx="21" cy="21" r="20" fill="#2b2226"/>
+              <path d="M9 36C11 27 15 24 21 24C27 24 31 27 33 36Z" fill="#5e3730"/>
+              <path d="M12 18L21 7L30 18L27 25H15Z" fill="#d94f30"/>
+              <path d="M15 19H27L25 25H17Z" fill="#f6efe0"/>
+              <circle cx="18" cy="21" r="1.8" fill="#1e1b18"/>
+              <circle cx="24" cy="21" r="1.8" fill="#1e1b18"/>
+              <polygon points="21,11 23,15 19,15" fill="#e5a632"/>
+            </svg>
+          </span>
+          <span class="life-readout">
+            <span class="duelist-name">Vesper</span>
+            <span class="life-number-row">
+              <span id="ai-life" class="life-value">20</span>
+              <span class="life-label">life</span>
+            </span>
+          </span>
+        </button>
+
+        <div class="duelist-meta">
+          <div id="ai-embers" class="ember-row" aria-label="Rival embers"></div>
+          <div class="meta-sub">
+            <span class="meta-chip">Deck <strong id="ai-deck-count">13</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ai-hand-zone">
+        <div id="ai-hand" class="ai-hand-fan" aria-label="Rival hand"></div>
+        <div id="ai-hand-count" class="ai-hand-count">5 in hand</div>
+      </div>
+
+      <div class="top-controls">
+        <button id="mute-btn" class="ctrl-btn" type="button" title="Toggle sound (M)">Sound <kbd>M</kbd></button>
+        <button id="rules-btn" class="ctrl-btn" type="button" title="How to play">Rules</button>
+        <button id="new-game-btn" class="ctrl-btn" type="button" title="Start a new duel">New duel</button>
+      </div>
+    </header>
+
+    <!-- Shared Central Arena -->
+    <section class="arena" aria-label="Battle arena">
+      <div id="ai-board" class="board-lane" aria-label="Vesper's creatures"></div>
+
+      <div class="arena-divider">
+        <div class="status-cluster">
+          <span id="turn-badge" class="turn-badge">Turn 1 · Your turn</span>
+          <span id="status-line" class="status-line">Click a glowing card in your hand to begin the duel.</span>
+          <span id="coach-pill" class="coach-pill">Click a glowing card or press 1–5 to play</span>
+        </div>
+        <button id="end-turn-btn" class="end-turn-btn" type="button">
+          <span>End turn</span>
+          <kbd>Enter</kbd>
+        </button>
+      </div>
+
+      <div id="player-board" class="board-lane" aria-label="Your creatures"></div>
+    </section>
+
+    <!-- Player Row -->
+    <footer class="bottom-strip">
+      <div class="player-panel">
+        <div class="duelist-block">
+          <div id="player-portrait" class="portrait-btn">
+            <span class="portrait-medallion" aria-hidden="true">
+              <svg width="42" height="42" viewBox="0 0 42 42">
+                <circle cx="21" cy="21" r="20" fill="#173a3d"/>
+                <path d="M9 36C11 27 15 24 21 24C27 24 31 27 33 36Z" fill="#2d6c6b"/>
+                <circle cx="21" cy="17" r="7.5" fill="#f6efe0"/>
+                <path d="M13 16C14 10 28 10 29 16C25 13 17 13 13 16Z" fill="#9a6b2f"/>
+                <circle cx="18.5" cy="17.5" r="1.5" fill="#1e1b18"/>
+                <circle cx="23.5" cy="17.5" r="1.5" fill="#1e1b18"/>
+                <path d="M18.5 21C20 22.3 22 22.3 23.5 21" fill="none" stroke="#1e1b18" stroke-width="1.3" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="life-readout">
+              <span class="duelist-name">You</span>
+              <span class="life-number-row">
+                <span id="player-life" class="life-value">20</span>
+                <span class="life-label">life</span>
+              </span>
+            </span>
+          </div>
+
+          <div class="meta-sub">
+            <span class="meta-chip">Deck <strong id="player-deck-count">13</strong></span>
+          </div>
+        </div>
+
+        <div class="ember-summary-row">
+          <div id="player-embers" class="ember-row" aria-label="Your embers"></div>
+          <span id="player-ember-text" class="ember-count-text">3 / 3</span>
+        </div>
+
+        <div id="player-kindle" class="kindle-status">Kindle: match a board suit</div>
+      </div>
+
+      <div id="player-hand" class="player-hand" aria-label="Your hand"></div>
+    </footer>
+
+    <!-- Floating Damage & Status Numbers -->
+    <div id="floater-layer" class="floater-layer" aria-hidden="true"></div>
+
+    <!-- Title Overlay -->
+    <section id="title-overlay" class="overlay" aria-label="Title screen">
+      <div class="plaque">
+        <div class="plaque-kicker">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 1.4C10.9 4.4 12.8 7 12.8 9.8A4.8 4.8 0 1 1 3.2 9.8C3.2 7 5.1 4.4 8 1.4Z" fill="#e0612f"/>
+          </svg>
+          <span>Tabletop card battler</span>
+        </div>
+        <h1 class="plaque-title">Ember Duel</h1>
+        <p class="plaque-sub">Outplay the hearth-keeper Vesper across the felt table and drop her life from 20 to 0.</p>
+
+        <ol class="howto-list">
+          <li>
+            <span class="howto-num">1</span>
+            <span>Spend growing Embers (3 to 6) to summon creatures and cast spells from your hand.</span>
+          </li>
+          <li>
+            <span class="howto-num">2</span>
+            <span>Match a suit already on your board once per turn to trigger Kindle for +1 Ember.</span>
+          </li>
+          <li>
+            <span class="howto-num">3</span>
+            <span>Click a ready creature then an enemy or Vesper's medallion to attack, then press Enter to end turn.</span>
+          </li>
+        </ol>
+
+        <div class="suit-legend" aria-label="Four elemental suits">
+          <span class="suit-legend-item" style="color:#c94326">Flame</span>
+          <span class="suit-legend-item" style="color:#297246">Leaf</span>
+          <span class="suit-legend-item" style="color:#245e82">Wave</span>
+          <span class="suit-legend-item" style="color:#8c6026">Stone</span>
+        </div>
+
+        <button id="play-btn" class="primary-cta" type="button">Play duel</button>
+        <p class="plaque-footnote">Keys: 1–5 play card · Enter end turn · M mute</p>
+      </div>
+    </section>
+
+    <!-- Win / Loss Overlay -->
+    <section id="end-overlay" class="overlay" hidden aria-label="Duel result">
+      <div class="plaque">
+        <div id="end-kicker" class="plaque-kicker">Victory</div>
+        <h2 id="end-title" class="plaque-title">You extinguished Vesper</h2>
+        <p id="end-subtitle" class="plaque-sub"></p>
+        <div id="end-stats" class="end-stats"></div>
+        <button id="rematch-btn" class="primary-cta" type="button">Play rematch</button>
+        <p class="plaque-footnote">Press Enter for a quick rematch</p>
+      </div>
+    </section>
+
+    <!-- Rules Modal -->
+    <section id="rules-modal" class="overlay" hidden aria-label="Rules reference">
+      <div class="plaque rules-plaque">
+        <div class="rules-header">
+          <h2>Ember Duel rules</h2>
+          <button id="close-rules-btn" class="rules-close" type="button">Close</button>
+        </div>
+        <ul class="rules-list">
+          <li><strong>Goal:</strong> Both duelists start at 20 life. Reduce Vesper to 0 life to win.</li>
+          <li><strong>Embers:</strong> You start with 3 Embers and gain +1 max Ember each turn up to 6.</li>
+          <li><strong>Kindle resonance:</strong> Once per turn, playing a card whose suit matches an ally already in your arena refunds +1 Ember.</li>
+          <li><strong>Traits:</strong> <strong>Swift</strong> creatures can attack immediately. <strong>Ward</strong> creatures must be attacked before targeting a duelist directly.</li>
+          <li><strong>Shortcuts:</strong> Press <strong>1–5</strong> to play a card, <strong>Enter</strong> to end your turn, <strong>Esc</strong> to cancel targeting, and <strong>M</strong> to mute audio.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
