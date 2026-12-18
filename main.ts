@@ -3,17 +3,17 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DossierError, buildDossier } from './vendor/makefun-game.ts';
 
-const REPO_ROOT = dirname(fileURLToPath(import.meta.url));
-const OUTPUT_DIR = resolve(process.env.MAKEFUN_OUTPUT_DIR || '/output');
+const ENTRY_ROOT = dirname(fileURLToPath(import.meta.url));
+const OUT_ROOT = resolve(process.env.MAKEFUN_OUTPUT_DIR || '/output');
 
-const DOSSIER_CAPS = {
+const CAPS = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
   game_max_bytes: 50331648,
 };
 
-const REQUIRED_GAME_FILES = [
+const CORE_FILES = [
   'index.html',
   'styles.css',
   'src/main.js',
@@ -22,123 +22,132 @@ const REQUIRED_GAME_FILES = [
   'src/audio.js',
 ];
 
-interface CopyStats {
-  files: number;
-  bytes: number;
+interface TreeSummary {
+  fileCount: number;
+  byteCount: number;
 }
 
-/**
- * Copy plain files and directories recursively without following symlinks and
- * skipping hidden junk files. Works cleanly when REPO_ROOT is mounted read-only.
- */
-function copyPlainTree(srcDir: string, destDir: string): CopyStats {
-  if (resolve(srcDir) === resolve(destDir)) {
-    throw new Error(`Refusing to copy directory onto itself: ${srcDir}`);
+function mirrorPlainDirectory(srcDir: string, dstDir: string): TreeSummary {
+  if (resolve(srcDir) === resolve(dstDir)) {
+    throw new Error(`Destination collides with source directory: ${srcDir}`);
   }
-  if (existsSync(destDir)) {
-    rmSync(destDir, { recursive: true, force: true });
+  if (existsSync(dstDir)) {
+    rmSync(dstDir, { recursive: true, force: true });
   }
-  mkdirSync(destDir, { recursive: true });
-  if (!existsSync(srcDir)) return { files: 0, bytes: 0 };
+  mkdirSync(dstDir, { recursive: true });
 
-  let files = 0;
-  let bytes = 0;
+  let fileCount = 0;
+  let byteCount = 0;
 
-  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue;
-    const from = join(srcDir, entry.name);
-    const to = join(destDir, entry.name);
-    const stat = lstatSync(from);
-    if (stat.isDirectory()) {
-      const sub = copyPlainTree(from, to);
-      files += sub.files;
-      bytes += sub.bytes;
-    } else if (stat.isFile()) {
-      copyFileSync(from, to);
-      files += 1;
-      bytes += stat.size;
+  for (const item of readdirSync(srcDir, { withFileTypes: true })) {
+    if (item.name.startsWith('.')) continue;
+    const srcPath = join(srcDir, item.name);
+    const dstPath = join(dstDir, item.name);
+    const info = lstatSync(srcPath);
+
+    if (info.isDirectory()) {
+      const child = mirrorPlainDirectory(srcPath, dstPath);
+      fileCount += child.fileCount;
+      byteCount += child.byteCount;
+    } else if (info.isFile()) {
+      copyFileSync(srcPath, dstPath);
+      fileCount += 1;
+      byteCount += info.size;
     } else {
-      throw new Error(`Refusing non-regular file in entry tree: ${from}`);
+      throw new Error(`Non-regular filesystem entry refused: ${srcPath}`);
     }
   }
 
-  return { files, bytes };
+  return { fileCount, byteCount };
 }
 
-function assertOfflineSelfContained(gameSrc: string): void {
-  const checkedFiles = ['index.html', 'styles.css'];
-  const externalUrlPattern = /https?:\/\/|\/\/[a-z0-9.-]+\.[a-z]{2,}/i;
-  for (const relPath of checkedFiles) {
-    const content = readFileSync(join(gameSrc, relPath), 'utf8');
-    if (externalUrlPattern.test(content)) {
-      throw new Error(`External network reference detected in game/${relPath}; entry must be 100% offline.`);
-    }
-  }
-}
-
-function assertRequiredAssets(gameSrc: string, screenshotsSrc: string): void {
-  for (const relPath of REQUIRED_GAME_FILES) {
-    const full = join(gameSrc, relPath);
-    if (!existsSync(full)) {
-      throw new Error(`Missing required Ember Duel asset: ${full}`);
-    }
-  }
-  assertOfflineSelfContained(gameSrc);
-
-  if (!existsSync(screenshotsSrc)) {
-    throw new Error(`Missing required screenshots directory: ${screenshotsSrc}`);
-  }
-
-  const shots = readdirSync(screenshotsSrc).filter((name) => !name.startsWith('.') && /\.(jpe?g|png|webp)$/i.test(name));
-  if (shots.length === 0) {
-    throw new Error(`No screenshot captures found in ${screenshotsSrc}`);
-  }
-  if (!shots.includes('1-table.jpg')) {
-    throw new Error(`Missing primary cover screenshot 1-table.jpg in ${screenshotsSrc}`);
-  }
-  if (shots.length > DOSSIER_CAPS.screenshots.max) {
-    throw new Error(`Too many screenshots (${shots.length} > ${DOSSIER_CAPS.screenshots.max})`);
-  }
-  for (const name of shots) {
-    const stat = lstatSync(join(screenshotsSrc, name));
-    if (stat.size > DOSSIER_CAPS.screenshots.max_bytes) {
-      throw new Error(`Screenshot ${name} exceeds ${DOSSIER_CAPS.screenshots.max_bytes} bytes (${stat.size} bytes)`);
+function verifyOfflineBundle(gameDir: string): void {
+  const networkRef = /https?:\/\/|\/\/[a-z0-9.-]+\.[a-z]{2,}/i;
+  for (const rel of ['index.html', 'styles.css']) {
+    const body = readFileSync(join(gameDir, rel), 'utf8');
+    if (networkRef.test(body)) {
+      throw new Error(`External URL found in game/${rel}; Ember Duel must run 100% offline.`);
     }
   }
 }
 
-function main(): void {
-  if (OUTPUT_DIR === REPO_ROOT) {
-    throw new Error('MAKEFUN_OUTPUT_DIR must not point to the repository root itself.');
+const REQUIRED_SCREENSHOTS = ['1-table.jpg', '2-title.jpg', '3-victory.jpg'];
+
+function assertValidJpeg(filePath: string): void {
+  const buf = readFileSync(filePath);
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff) {
+    throw new Error(`Screenshot is not a valid JPEG file: ${filePath}`);
+  }
+}
+
+function validateEntryTree(gameDir: string, shotsDir: string): void {
+  for (const rel of CORE_FILES) {
+    const abs = join(gameDir, rel);
+    if (!existsSync(abs)) {
+      throw new Error(`Missing required game asset: ${abs}`);
+    }
+  }
+  verifyOfflineBundle(gameDir);
+
+  if (!existsSync(shotsDir)) {
+    throw new Error(`Missing screenshots directory: ${shotsDir}`);
+  }
+  const images = readdirSync(shotsDir)
+    .filter((f) => !f.startsWith('.') && /\.(jpe?g|png)$/i.test(f))
+    .sort();
+
+  for (const required of REQUIRED_SCREENSHOTS) {
+    if (!images.includes(required)) {
+      throw new Error(`Required screenshot ${required} is missing from ${shotsDir}`);
+    }
+  }
+  if (images.length > CAPS.screenshots.max) {
+    throw new Error(`Screenshot count (${images.length}) exceeds cap (${CAPS.screenshots.max})`);
+  }
+  for (const img of images) {
+    const full = join(shotsDir, img);
+    const sz = lstatSync(full).size;
+    if (sz > CAPS.screenshots.max_bytes) {
+      throw new Error(`Screenshot ${img} is ${sz} bytes (cap: ${CAPS.screenshots.max_bytes})`);
+    }
+    if (/\.jpe?g$/i.test(img)) {
+      assertValidJpeg(full);
+    }
+  }
+}
+
+function run(): void {
+  if (OUT_ROOT === ENTRY_ROOT) {
+    throw new Error('MAKEFUN_OUTPUT_DIR cannot target the repository root.');
   }
 
-  const gameSrc = join(REPO_ROOT, 'game');
-  const screenshotsSrc = join(REPO_ROOT, 'screenshots');
-  assertRequiredAssets(gameSrc, screenshotsSrc);
+  const gameDir = join(ENTRY_ROOT, 'game');
+  const shotsDir = join(ENTRY_ROOT, 'screenshots');
+  validateEntryTree(gameDir, shotsDir);
 
-  mkdirSync(OUTPUT_DIR, { recursive: true });
-  const gameStats = copyPlainTree(gameSrc, join(OUTPUT_DIR, 'game'));
-  const shotStats = copyPlainTree(screenshotsSrc, join(OUTPUT_DIR, 'screenshots'));
+  mkdirSync(OUT_ROOT, { recursive: true });
+  const gameInfo = mirrorPlainDirectory(gameDir, join(OUT_ROOT, 'game'));
+  const shotInfo = mirrorPlainDirectory(shotsDir, join(OUT_ROOT, 'screenshots'));
 
-  const dossierBytes = buildDossier(OUTPUT_DIR, DOSSIER_CAPS);
-  writeFileSync(join(OUTPUT_DIR, 'dossier.json'), dossierBytes);
+  const dossier = buildDossier(OUT_ROOT, CAPS);
+  writeFileSync(join(OUT_ROOT, 'dossier.json'), dossier);
 
   console.log(
-    `Packaged Ember Duel v2 to ${OUTPUT_DIR} ` +
-      `(game: ${gameStats.files} files / ${gameStats.bytes} bytes, ` +
-      `screenshots: ${shotStats.files} files / ${shotStats.bytes} bytes, ` +
-      `dossier.json: ${dossierBytes.length} bytes)`
+    `Packaged Ember Duel v3 -> ${OUT_ROOT} ` +
+      `(game: ${gameInfo.fileCount} files / ${gameInfo.byteCount} B, ` +
+      `screenshots: ${shotInfo.fileCount} files / ${shotInfo.byteCount} B, ` +
+      `dossier: ${dossier.length} B)`
   );
 }
 
 try {
-  main();
-} catch (err) {
-  if (err instanceof DossierError) {
-    const limitNote = err.limit ? ` [limit: ${err.limit}]` : '';
-    console.error(`Dossier validation failed${limitNote}: ${err.message}`);
+  run();
+} catch (error) {
+  if (error instanceof DossierError) {
+    const tag = error.limit ? ` [${error.limit}]` : '';
+    console.error(`Dossier error${tag}: ${error.message}`);
   } else {
-    console.error(err instanceof Error ? err.message : String(err));
+    console.error(error instanceof Error ? error.message : String(error));
   }
   process.exit(1);
 }

@@ -1,47 +1,33 @@
-[![make.fun · best-card-game-20261218-0000](https://make.fun/badge/best-card-game-20261218-0000.svg)](https://make.fun/bounty/best-card-game-20261218-0000?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
-[![rank](https://make.fun/badge/best-card-game-20261218-0000/Maden091/card-game/rank.svg)](https://make.fun/bounty/best-card-game-20261218-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
-[![reward](https://make.fun/badge/best-card-game-20261218-0000/Maden091/card-game/reward.svg)](https://make.fun/bounty/best-card-game-20261218-0000?utm_source=github&utm_medium=readme&utm_campaign=best-card-game-20261218-0000)
-
 # Ember Duel
 
-A handcrafted tabletop card battler played against the hearth-keeper AI **Vesper**, built with vanilla HTML, CSS, ES modules, inline multi-layered SVG art, and WebAudio synthesis with zero external dependencies or network requests.
+Outwit **Vesper, Keeper of the Hearth**, by chaining matching elemental suits across a candlelit tavern table until her 20 HP hits zero. Built 100% offline with vanilla HTML, CSS, ES modules, bespoke SVG illustrations, and WebAudio synthesis.
 
-## Core Mechanics
+## How to Play (3 Lines)
 
-- **20-Life Duel**: Both duelists start at **20 Life**. Reduce Vesper to 0 Life to claim the hearth.
-- **Growing Embers**: Start Turn 1 with **3 Embers** and gain +1 max Ember each turn up to **6 Embers**.
-- **20-Card Elemental Deck (5 per Suit)**: Four distinct suits — **Flame**, **Leaf**, **Wave**, and **Stone** — each with custom multi-layered SVG miniature scenes, suit-tinted frames, rarity gemstones, and high-contrast Attack/Health medallions.
-- **Kindle Chain (`×1 → ×2 → ×3`)**: Playing a card whose suit matches an ally already on your board ignites a **Kindle Chain** for that turn:
-  - **×1 (Kindle)**: Refund **+1 Ember**.
-  - **×2 (Blaze Chain)**: Refund **+1 Ember** and bolster a matching-suit ally **+1/+1**.
-  - **×3 (Inferno Chain)**: Refund **+1 Ember**, bolster **+1/+1**, and deal **2 Hearth Burn** directly to your rival.
-- **Combat Traits**: **Swift** creatures attack on the turn they land; **Ward** guardians must be struck before targeting a duelist directly.
+1. **Play a card:** Spend growing Embers (3 up to 6) to summon creatures or cast spells onto the felt.
+2. **Match suit to Kindle:** Play a card sharing a suit with any ally on your board (or a golden **Hearth Wild** card) to climb the Kindle Chain.
+3. **Chain ×3 burns:** Strike enemy units or Vesper's portrait with ready allies—clear **Ward** blockers first, use **Swift** units right away, and watch for **Hearth Fury** at ≤ 9 HP.
 
-## Controls
+## Kindle Chain & Comeback Rules
 
-- **Mouse**: Click a glowing hand card to summon or cast; click a ready ally on the felt then click an enemy creature or Vesper's portrait medallion to attack; click **End turn** to pass.
-- **Keyboard**:
-  - `1`–`5`: Play or target a card from hand
-  - `Enter`: End turn (or start / rematch on overlays)
-  - `Escape`: Cancel targeting or close rules modal
-  - `M`: Toggle synthesized WebAudio sound effects
+- **Kindle ×1:** Refund **+1 Ember**.
+- **Kindle Chain ×2:** Refund **+1 Ember** and bolster a matching-suit ally **+1/+1**.
+- **Kindle Chain ×3:** Refund **+1 Ember**, bolster **+1/+1**, and blast **2 direct Hearth Burn** to your rival.
+- **Hearth Fury (Comeback):** The first time either duelist drops to **≤ 9 HP**, they immediately draw 1 card and gain **+2 bonus Embers** on their next turn.
 
-## Project Structure
+## Card Catalog (26 Cards)
 
-- `game/index.html` — Playable static entry page with zero external requests
-- `game/styles.css` — Woven emerald felt table, brass rails, hearth spotlight, Kindle Chain gauge, framed cards, and combat juice animations
-- `game/src/cards.js` — 20-card balanced catalog (5 per suit), rarity gems, suit glyphs, and layered scenic SVG art
-- `game/src/engine.js` — Pure game state, Kindle Chain rules, fatigue protection, combat resolution, and tactical AI
-- `game/src/audio.js` — Pure WebAudio synthesizer with ascending Kindle Chain chimes and impact SFX
-- `game/src/main.js` — Interactive tabletop renderer, VFX particle bursts, event banners, and step-by-step rival turns
-- `main.ts` — Validates assets, copies `game/` and `screenshots/` to `MAKEFUN_OUTPUT_DIR` (default `/output`), and generates `dossier.json` via `vendor/makefun-game.ts`
+- **Flame (6):** *Pyre Moth* (1, 1/2 Swift, ping 1), *Cinder Fox* (1, 2/2 Swift), *Hearth Spark* (1, deal 2), *Amber Hound* (2, 3/2), *Coal Lance* (2, deal 3), *Ember Drake* (3, 4/3 Swift).
+- **Leaf (6):** *Bramble Snap* (1, +1/+1 & ping 1), *Moss Beetle* (1, 1/3 Ward), *Spore Fawn* (1, 2/2 heal 2), *Thorn Warden* (2, 2/4 Ward), *Briar Bloom* (2, +2/+2), *Grove Stag* (3, 4/4).
+- **Wave (6):** *Reef Hermit* (1, 1/3 Ward), *Mist Heron* (2, 2/2 Swift draw 1), *Tide Skimmer* (2, 2/3 draw 1), *River Mend* (2, heal 4 & draw 1), *Kelp Weaver* (3, 3/4 heal 2), *Undertow* (3, deal 2 to all enemy units).
+- **Stone (6):** *Flint Imp* (1, 2/1 ally +0/+2), *Pebble Golem* (2, 2/4), *Quarry Slam* (2, deal 2 & ally +0/+2), *Crag Sentinel* (3, 3/5 Ward), *Kiln Titan* (4, 5/5 Ward), *Monolith Ram* (5, 6/5 Swift).
+- **Hearth Wild (2):** *Hearth Lantern* (1, draw 1; matches any suit), *Cinder Owl* (2, 2/2 Swift; matches any suit).
 
-## Packaging & Local Verification
+## Controls & Packaging
 
-Run with Node 22+ from any working directory:
+- **Mouse / Keyboard:** Click cards or press `1`–`5` to play, click ready units then a target to attack, `Enter` to end turn / rematch, `Esc` to cancel, `M` to mute.
+- **Package from any cwd (Node 22+):**
 
 ```bash
-MAKEFUN_OUTPUT_DIR=/tmp/ember-duel-out node /path/to/main.ts
+MAKEFUN_OUTPUT_DIR=/tmp/cardv3-out node /path/to/main.ts
 ```
-
-Serve `game/` over any static HTTP server (ES modules require HTTP rather than `file://`). Real 1280×800 headless browser captures live in `screenshots/`.

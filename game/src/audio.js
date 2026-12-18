@@ -1,6 +1,6 @@
 /**
- * Ember Duel v2 — Pure WebAudio tactile tabletop synthesizer (zero external audio files).
- * Supports ascending Kindle Chain chimes (x1 / x2 / x3), spell bursts, and combat impacts.
+ * Ember Duel v3 — Pure WebAudio tabletop sound synthesizer (100% offline).
+ * Synthesizes tactile card snaps, ascending Kindle Chain chimes, Hearth Fury surge, and combat impacts.
  */
 
 export class SoundEngine {
@@ -49,56 +49,75 @@ export class SoundEngine {
   }
 
   playCard() {
-    this.tone({ freq: 245, endFreq: 410, type: 'triangle', duration: 0.1, gain: 0.11 });
-    this.tone({ freq: 135, endFreq: 84, type: 'sine', duration: 0.1, gain: 0.14, delay: 0.025 });
+    this.tone({ freq: 250, endFreq: 420, type: 'triangle', duration: 0.095, gain: 0.11 });
+    this.tone({ freq: 140, endFreq: 86, type: 'sine', duration: 0.1, gain: 0.14, delay: 0.024 });
   }
 
   spellCast() {
-    this.tone({ freq: 340, endFreq: 720, type: 'sine', duration: 0.18, gain: 0.1 });
-    this.tone({ freq: 510, endFreq: 980, type: 'triangle', duration: 0.16, gain: 0.08, delay: 0.04 });
+    this.tone({ freq: 350, endFreq: 740, type: 'sine', duration: 0.17, gain: 0.1 });
+    this.tone({ freq: 525, endFreq: 1020, type: 'triangle', duration: 0.16, gain: 0.08, delay: 0.04 });
   }
 
   select() {
-    this.tone({ freq: 520, endFreq: 620, type: 'sine', duration: 0.055, gain: 0.07 });
+    this.tone({ freq: 530, endFreq: 640, type: 'sine', duration: 0.05, gain: 0.065 });
   }
 
   kindle(chain = 1) {
-    const base = chain === 1 ? [523.25, 659.25, 783.99] : chain === 2 ? [587.33, 739.99, 880.0, 1174.66] : [659.25, 830.61, 987.77, 1318.51];
-    base.forEach((f, idx) => {
+    const chords = {
+      1: [523.25, 659.25, 783.99],
+      2: [587.33, 739.99, 880.0, 1174.66],
+      3: [659.25, 830.61, 987.77, 1318.51, 1567.98],
+    };
+    const notes = chords[chain] || chords[1];
+    notes.forEach((f, idx) => {
       this.tone({
         freq: f,
-        type: idx === base.length - 1 ? 'sine' : 'triangle',
-        duration: 0.18 + idx * 0.03,
-        gain: 0.1 + Math.min(0.04, chain * 0.012),
-        delay: idx * 0.055,
+        type: idx === notes.length - 1 ? 'sine' : 'triangle',
+        duration: 0.17 + idx * 0.03,
+        gain: 0.095 + Math.min(0.045, chain * 0.014),
+        delay: idx * 0.05,
+      });
+    });
+  }
+
+  hearthFury() {
+    const notes = [220.0, 329.63, 440.0, 659.25];
+    notes.forEach((f, idx) => {
+      this.tone({
+        freq: f,
+        endFreq: f * 1.06,
+        type: idx === 0 ? 'sawtooth' : 'triangle',
+        duration: 0.26,
+        gain: idx === 0 ? 0.09 : 0.11,
+        delay: idx * 0.06,
       });
     });
   }
 
   attack() {
-    this.tone({ freq: 270, endFreq: 108, type: 'sawtooth', duration: 0.13, gain: 0.085 });
+    this.tone({ freq: 275, endFreq: 105, type: 'sawtooth', duration: 0.125, gain: 0.085 });
   }
 
   hit(heavy = false) {
     this.tone({
-      freq: heavy ? 160 : 215,
-      endFreq: heavy ? 44 : 78,
+      freq: heavy ? 155 : 215,
+      endFreq: heavy ? 42 : 78,
       type: 'triangle',
       duration: heavy ? 0.24 : 0.14,
       gain: heavy ? 0.2 : 0.13,
     });
     if (heavy) {
-      this.tone({ freq: 92, endFreq: 36, type: 'sine', duration: 0.26, gain: 0.18, delay: 0.02 });
+      this.tone({ freq: 90, endFreq: 35, type: 'sine', duration: 0.26, gain: 0.18, delay: 0.02 });
     }
   }
 
   heal() {
-    this.tone({ freq: 392, type: 'sine', duration: 0.16, gain: 0.09 });
-    this.tone({ freq: 493.88, type: 'sine', duration: 0.2, gain: 0.09, delay: 0.07 });
+    this.tone({ freq: 392, type: 'sine', duration: 0.15, gain: 0.09 });
+    this.tone({ freq: 493.88, type: 'sine', duration: 0.19, gain: 0.09, delay: 0.07 });
   }
 
   endTurn() {
-    this.tone({ freq: 330, endFreq: 260, type: 'triangle', duration: 0.14, gain: 0.09 });
+    this.tone({ freq: 330, endFreq: 260, type: 'triangle', duration: 0.13, gain: 0.09 });
   }
 
   win() {

@@ -1,5 +1,6 @@
 /**
- * Ember Duel v2 — Pure game state, combat rules, Kindle Chain engine, and tactical AI.
+ * Ember Duel v3 — Pure rules engine, Kindle Chain resolver, Hearth Fury comeback trigger,
+ * Vesper taunt system, and chain-aware tactical AI.
  * Runs identically in browser ES modules and headless Node balance simulations.
  */
 
@@ -12,13 +13,78 @@ export const MAX_BOARD_SIZE = 4;
 export const MAX_HAND_SIZE = 7;
 export const STARTING_HAND_SIZE = 5;
 export const MAX_KINDLE_CHAIN = 3;
+export const HEARTH_FURY_THRESHOLD = 9;
 
-/** Deterministic-capable PRNG (Mulberry32) so tests can seed matches. */
+export const VESPER_TAUNTS = {
+  opening: [
+    'Pull up a stool. Let us see if your sparks survive the hearth.',
+    'Fresh challenger? Good. The kettle was getting bored.',
+    'Match your suits or lose your boots. Your move.',
+  ],
+  playerChain1: [
+    'Cute spark. You will need hotter coals than that.',
+    'A match on the felt? Finally paying attention.',
+  ],
+  playerChain2: [
+    'Hmph. Double kindle — mind my tablecloth.',
+    'Two in a row? Careful, you might singe your sleeves.',
+  ],
+  playerChain3: [
+    'By the kiln! Who taught you to stack a triple chain?!',
+    'Ouch — alright, alright, that actually scorched my hood!',
+  ],
+  aiChain: [
+    'Watch closely, apprentice — THAT is a Kindle Chain!',
+    'Suit to suit, spark to flame. Take notes.',
+    'The hearth always answers its keeper.',
+  ],
+  playerFury: [
+    'Oh, you found the last coal... clever comeback.',
+    'Hearth Fury already? Now this duel has teeth!',
+  ],
+  aiFury: [
+    'You pushed too hard — feel the Hearth Fury!',
+    'Cornered embers burn twice as bright!',
+  ],
+  wardBlock: [
+    'Knock on the shield first, challenger.',
+    'My Ward stands in the doorway.',
+  ],
+  bigHit: [
+    'Steady now — that rattled the brass!',
+    'A heavy swing! Let me return the favor.',
+  ],
+  aiLow: [
+    'Seven coals left and I am still smiling... mostly.',
+    'Do not celebrate until the hearth goes cold!',
+  ],
+  playerLow: [
+    'Your lantern is flickering. One more push!',
+    'Careful — the smoke is winning on your side.',
+  ],
+  victory: [
+    'Alright, alright — you earned the kettle tonight. Rematch before the coals cool?',
+    'Singed my best hood AND beat my chain. Pull up a chair, new Hearth-Keeper.',
+  ],
+  defeat: [
+    'Warm tea for the loser? Try matching suits on turn two next round.',
+    'The hearth stays mine! Shuffle up and prove that was a warm-up.',
+  ],
+};
+
+function pickTaunt(state, key) {
+  const list = VESPER_TAUNTS[key];
+  if (!list || list.length === 0) return state.vesperTaunt;
+  const idx = Math.floor(state.rng() * list.length);
+  return list[idx];
+}
+
+/** Deterministic-capable PRNG (Mulberry32) so tests and simulations are reproducible. */
 export function createRng(seed = Date.now()) {
-  let state = (seed >>> 0) || 1;
+  let s = (seed >>> 0) || 1;
   return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
@@ -49,17 +115,18 @@ function createCardInstance(template, uid) {
     effect: template.effect ? { ...template.effect } : null,
     onPlay: template.onPlay ? { ...template.onPlay } : null,
     text: template.text,
+    flavor: template.flavor || '',
     art: template.art,
     canAttack: false,
     justPlayed: false,
   };
 }
 
-function buildDeck(side, rng, nextUid) {
+function buildDeck(rng, nextUid) {
   const templates = shuffle(CARD_CATALOG, rng);
   const deck = templates.map((tpl) => createCardInstance(tpl, nextUid()));
-  // Guarantee both duelists open with at least two affordable creatures (cost <= 2)
-  // so early turns reliably establish lively multi-creature boards.
+  // Guarantee every opening hand holds at least two low-cost creatures (<=2)
+  // plus one suit-matching follow-up so Turn 1–2 boards and Kindle Chains stay lively.
   const cheapCreatures = [];
   const rest = [];
   for (const card of deck) {
@@ -67,6 +134,14 @@ function buildDeck(side, rng, nextUid) {
       cheapCreatures.push(card);
     } else {
       rest.push(card);
+    }
+  }
+  const starterSuit = cheapCreatures[0]?.suit;
+  if (starterSuit) {
+    const matchIdx = rest.findIndex((c) => c.cost <= 2 && (c.suit === starterSuit || c.suit === 'wild'));
+    if (matchIdx > 0) {
+      const [match] = rest.splice(matchIdx, 1);
+      rest.unshift(match);
     }
   }
   return [...cheapCreatures, ...rest];
@@ -77,8 +152,8 @@ export function createGame({ seed = Date.now() } = {}) {
   let uidSeq = 1;
   const nextUid = () => `c${uidSeq++}`;
 
-  const playerDeck = buildDeck('player', rng, nextUid);
-  const aiDeck = buildDeck('ai', rng, nextUid);
+  const playerDeck = buildDeck(rng, nextUid);
+  const aiDeck = buildDeck(rng, nextUid);
 
   const state = {
     seed,
@@ -86,14 +161,19 @@ export function createGame({ seed = Date.now() } = {}) {
     turn: 1,
     activeSide: 'player',
     winner: null,
-    lastLog: 'Click a glowing card in your hand (or press 1–5) to begin the duel.',
-    coachStep: 0, // 0: play first card, 1: attack or chain/end turn, 2: complete
+    lastLog: 'Play a glowing card to seed a suit on the felt.',
+    vesperTaunt: '',
+    vesperMood: 'smirk',
     stats: {
       cardsPlayed: 0,
       damageDealt: 0,
       creaturesDefeated: 0,
       kindleTriggers: 0,
       maxKindleChain: 0,
+      aiKindleTriggers: 0,
+      aiMaxKindleChain: 0,
+      playerFuryUsed: false,
+      aiFuryUsed: false,
     },
     sides: {
       player: {
@@ -103,6 +183,8 @@ export function createGame({ seed = Date.now() } = {}) {
         embers: STARTING_EMBERS,
         maxEmbers: STARTING_EMBERS,
         kindleChain: 0,
+        hearthFuryUsed: false,
+        pendingFury: false,
         fatigue: 0,
         deck: playerDeck,
         hand: [],
@@ -115,6 +197,8 @@ export function createGame({ seed = Date.now() } = {}) {
         embers: STARTING_EMBERS,
         maxEmbers: STARTING_EMBERS,
         kindleChain: 0,
+        hearthFuryUsed: false,
+        pendingFury: false,
         fatigue: 0,
         deck: aiDeck,
         hand: [],
@@ -123,12 +207,10 @@ export function createGame({ seed = Date.now() } = {}) {
     },
   };
 
+  state.vesperTaunt = pickTaunt(state, 'opening');
+
   for (let i = 0; i < STARTING_HAND_SIZE; i++) {
     drawCard(state, 'player');
-  }
-  // Going second equalizer: Vesper starts with 5 cards and draws her 6th on Turn 1
-  // so going second has card advantage to balance first-player tempo.
-  for (let i = 0; i < STARTING_HAND_SIZE; i++) {
     drawCard(state, 'ai');
   }
 
@@ -142,7 +224,6 @@ export function opponentOf(side) {
 export function drawCard(state, side, events = null) {
   const s = state.sides[side];
   if (s.deck.length === 0) {
-    // Escalating hearth fatigue if deck runs dry so matches never stall indefinitely
     if (events) {
       s.fatigue += 1;
       applyDamageToFace(state, side, s.fatigue, events);
@@ -161,27 +242,27 @@ export function hasWardOnBoard(state, side) {
 }
 
 /**
- * Returns the next Kindle Chain tier (1..MAX_KINDLE_CHAIN) if playing `card` triggers Kindle, else 0.
- * Matching any ally's suit already on your board ignites Kindle and climbs the chain (x1 -> x2 -> x3).
+ * A card matches an ally if either card is Hearth ('wild') or shares the same elemental suit.
+ */
+export function suitsMatch(suitA, suitB) {
+  return suitA === suitB || suitA === 'wild' || suitB === 'wild';
+}
+
+/**
+ * Returns next Kindle Chain tier (1..3) if playing `card` triggers Kindle right now, else 0.
  */
 export function getKindleChainPreview(state, side, card) {
   const s = state.sides[side];
   if (s.kindleChain >= MAX_KINDLE_CHAIN) return 0;
-  const matchesBoard = s.board.some((ally) => ally.suit === card.suit);
+  if (s.board.length === 0) return 0;
+  const matchesBoard = s.board.some((ally) => suitsMatch(ally.suit, card.suit));
   return matchesBoard ? s.kindleChain + 1 : 0;
-}
-
-export function willTriggerKindle(state, side, card) {
-  return getKindleChainPreview(state, side, card) > 0;
 }
 
 export function getBoardSuits(state, side) {
   return [...new Set(state.sides[side].board.map((u) => u.suit))];
 }
 
-/**
- * Returns whether `card` in `side`'s hand can legally be played right now.
- */
 export function canPlayCard(state, side, card) {
   if (state.winner || state.activeSide !== side) return false;
   const s = state.sides[side];
@@ -190,7 +271,7 @@ export function canPlayCard(state, side, card) {
     return s.board.length < MAX_BOARD_SIZE;
   }
   if (card.type === 'spell' && card.effect) {
-    if (card.effect.kind === 'buff-ally') {
+    if (card.effect.kind === 'buff-ally' || card.effect.kind === 'buff-and-ping') {
       return s.board.length > 0;
     }
     if (card.effect.kind === 'damage-all-creatures') {
@@ -200,10 +281,6 @@ export function canPlayCard(state, side, card) {
   return true;
 }
 
-/**
- * Returns valid target descriptors for a spell that needs a target, or null if auto-resolved.
- * Target descriptor: { kind: 'face', side } | { kind: 'creature', side, uid }
- */
 export function getSpellTargets(state, side, card) {
   if (card.type !== 'spell' || !card.effect) return null;
   const opp = opponentOf(side);
@@ -214,7 +291,7 @@ export function getSpellTargets(state, side, card) {
     }
     return targets;
   }
-  if (card.effect.kind === 'buff-ally') {
+  if (card.effect.kind === 'buff-ally' || card.effect.kind === 'buff-and-ping') {
     return state.sides[side].board.map((c) => ({ kind: 'creature', side, uid: c.uid }));
   }
   return null;
@@ -223,9 +300,9 @@ export function getSpellTargets(state, side, card) {
 export function getAttackTargets(state, attackerSide) {
   const opp = opponentOf(attackerSide);
   const oppBoard = state.sides[opp].board;
-  const wardCreatures = oppBoard.filter((c) => c.traits.includes('ward'));
-  if (wardCreatures.length > 0) {
-    return wardCreatures.map((c) => ({ kind: 'creature', side: opp, uid: c.uid }));
+  const wardUnits = oppBoard.filter((c) => c.traits.includes('ward'));
+  if (wardUnits.length > 0) {
+    return wardUnits.map((c) => ({ kind: 'creature', side: opp, uid: c.uid }));
   }
   const targets = [{ kind: 'face', side: opp }];
   for (const c of oppBoard) {
@@ -244,12 +321,44 @@ function checkWinner(state, events) {
   if (state.sides.ai.life <= 0) {
     state.sides.ai.life = 0;
     state.winner = 'player';
+    state.vesperMood = 'victory';
+    state.vesperTaunt = pickTaunt(state, 'victory');
     events.push({ type: 'game-over', winner: 'player' });
   } else if (state.sides.player.life <= 0) {
     state.sides.player.life = 0;
     state.winner = 'ai';
+    state.vesperMood = 'defeat';
+    state.vesperTaunt = pickTaunt(state, 'defeat');
     events.push({ type: 'game-over', winner: 'ai' });
   }
+}
+
+/**
+ * Comeback mechanic: Hearth Fury.
+ * The first time a duelist drops to <= 9 life (and is still alive), their Hearth Spark ignites:
+ * immediately draws 1 card and grants +2 bonus Embers (now if active turn, or on their next turn).
+ */
+function checkHearthFury(state, side, events) {
+  if (state.winner) return;
+  const s = state.sides[side];
+  if (s.hearthFuryUsed || s.life <= 0 || s.life > HEARTH_FURY_THRESHOLD) return;
+
+  s.hearthFuryUsed = true;
+  if (side === 'player') state.stats.playerFuryUsed = true;
+  else state.stats.aiFuryUsed = true;
+
+  const drawn = drawCard(state, side);
+  if (drawn) events.push({ type: 'draw', side, card: drawn });
+
+  if (state.activeSide === side) {
+    s.embers = Math.min(MAX_EMBERS + 3, s.embers + 2);
+  } else {
+    s.pendingFury = true;
+  }
+
+  state.vesperTaunt = pickTaunt(state, side === 'player' ? 'playerFury' : 'aiFury');
+  state.vesperMood = side === 'player' ? 'shocked' : 'boast';
+  events.push({ type: 'hearth-fury', side, immediate: state.activeSide === side });
 }
 
 function cleanupDeadCreatures(state, events) {
@@ -271,6 +380,18 @@ function applyDamageToFace(state, targetSide, amount, events) {
   if (targetSide === 'ai') state.stats.damageDealt += amount;
   events.push({ type: 'damage-face', side: targetSide, amount });
   checkWinner(state, events);
+  if (!state.winner) {
+    checkHearthFury(state, targetSide, events);
+    if (!state.sides[targetSide].pendingFury) {
+      if (targetSide === 'ai' && target.life <= 8) {
+        state.vesperTaunt = pickTaunt(state, 'aiLow');
+      } else if (targetSide === 'player' && target.life <= 8) {
+        state.vesperTaunt = pickTaunt(state, 'playerLow');
+      } else if (amount >= 4) {
+        state.vesperTaunt = pickTaunt(state, 'bigHit');
+      }
+    }
+  }
 }
 
 function applyHealToFace(state, side, amount, events) {
@@ -283,9 +404,6 @@ function applyHealToFace(state, side, amount, events) {
   }
 }
 
-/**
- * Play a card from `side`'s hand. Returns `{ ok, events, error }`.
- */
 export function playCard(state, side, cardUid, target = null) {
   const s = state.sides[side];
   const idx = s.hand.findIndex((c) => c.uid === cardUid);
@@ -308,22 +426,32 @@ export function playCard(state, side, cardUid, target = null) {
   s.embers -= card.cost;
   if (side === 'player') state.stats.cardsPlayed += 1;
 
-  // Resolve Kindle Chain rewards:
+  // Kindle Chain resolution:
   // x1: +1 Ember
-  // x2: +1 Ember and bolster a matching-suit ally +1/+1
-  // x3: +1 Ember, bolster a matching-suit ally +1/+1, and deal 2 burn to rival
+  // x2: +1 Ember & matching ally +1/+1
+  // x3: +1 Ember, matching ally +1/+1, & 2 Hearth Burn to rival
   let kindleBonusText = '';
   if (nextChain > 0) {
     s.kindleChain = nextChain;
-    s.embers = Math.min(s.maxEmbers + 2, s.embers + 1);
+    s.embers = Math.min(s.maxEmbers + 3, s.embers + 1);
     if (side === 'player') {
       state.stats.kindleTriggers += 1;
       state.stats.maxKindleChain = Math.max(state.stats.maxKindleChain, nextChain);
+      state.vesperTaunt = pickTaunt(
+        state,
+        nextChain === 1 ? 'playerChain1' : nextChain === 2 ? 'playerChain2' : 'playerChain3'
+      );
+      state.vesperMood = nextChain >= 3 ? 'shocked' : 'smirk';
+    } else {
+      state.stats.aiKindleTriggers += 1;
+      state.stats.aiMaxKindleChain = Math.max(state.stats.aiMaxKindleChain, nextChain);
+      state.vesperTaunt = pickTaunt(state, 'aiChain');
+      state.vesperMood = 'boast';
     }
 
     let bolsteredUid = null;
     if (nextChain >= 2) {
-      const matchingAllies = s.board.filter((u) => u.suit === card.suit);
+      const matchingAllies = s.board.filter((u) => suitsMatch(u.suit, card.suit));
       const bolsterTarget = matchingAllies[matchingAllies.length - 1] || s.board[0];
       if (bolsterTarget) {
         bolsterTarget.atk += 1;
@@ -351,8 +479,8 @@ export function playCard(state, side, cardUid, target = null) {
     });
 
     if (nextChain === 1) kindleBonusText = `Kindle ×1 (${SUITS[card.suit].label}): +1 Ember`;
-    else if (nextChain === 2) kindleBonusText = `Kindle Chain ×2: +1 Ember & +1/+1`;
-    else kindleBonusText = `Kindle Chain ×3: +1 Ember, +1/+1 & 2 Burn`;
+    else if (nextChain === 2) kindleBonusText = 'Kindle Chain ×2: +1 Ember & +1/+1';
+    else kindleBonusText = 'Kindle Chain ×3: +1 Ember, +1/+1 & 2 Burn';
   }
 
   const actorLabel = side === 'player' ? 'You played' : 'Vesper played';
@@ -369,6 +497,16 @@ export function playCard(state, side, cardUid, target = null) {
         if (drawn) events.push({ type: 'draw', side, card: drawn });
       } else if (card.onPlay.kind === 'heal-self') {
         applyHealToFace(state, side, card.onPlay.amount, events);
+      } else if (card.onPlay.kind === 'ping-rival') {
+        applyDamageToFace(state, opponentOf(side), card.onPlay.amount, events);
+      } else if (card.onPlay.kind === 'armor-ally') {
+        const others = s.board.filter((u) => u.uid !== card.uid);
+        const ally = (others.length > 0 ? others : s.board).slice().sort((a, b) => a.hp - b.hp)[0];
+        if (ally) {
+          ally.hp += card.onPlay.amount;
+          ally.maxHp += card.onPlay.amount;
+          events.push({ type: 'buff-creature', side, uid: ally.uid, atk: 0, hp: card.onPlay.amount });
+        }
       }
     }
 
@@ -415,6 +553,20 @@ export function playCard(state, side, cardUid, target = null) {
         events.push({ type: 'buff-creature', side, uid: unit.uid, atk: eff.atk, hp: eff.hp });
         state.lastLog = `${actorLabel} ${card.name} on ${unit.name} (+${eff.atk}/+${eff.hp}).`;
       }
+    } else if (eff.kind === 'buff-and-ping') {
+      const unit = s.board.find((c) => c.uid === target.uid);
+      if (unit) {
+        unit.atk += eff.atk;
+        unit.hp += eff.hp;
+        unit.maxHp += eff.hp;
+        events.push({ type: 'buff-creature', side, uid: unit.uid, atk: eff.atk, hp: eff.hp });
+      }
+      applyDamageToFace(state, opponentOf(side), eff.ping, events);
+      state.lastLog = `${actorLabel} ${card.name} (+${eff.atk}/+${eff.hp} & ${eff.ping} ping).`;
+    } else if (eff.kind === 'draw-and-spark') {
+      const drawn = drawCard(state, side);
+      if (drawn) events.push({ type: 'draw', side, card: drawn });
+      state.lastLog = `${actorLabel} ${card.name}, drawing a card.`;
     } else if (eff.kind === 'damage-all-creatures') {
       const opp = opponentOf(side);
       const targets = state.sides[opp].board;
@@ -423,7 +575,7 @@ export function playCard(state, side, cardUid, target = null) {
         if (opp === 'ai') state.stats.damageDealt += eff.amount;
         events.push({ type: 'damage-creature', side: opp, uid: unit.uid, amount: eff.amount });
       }
-      state.lastLog = `${actorLabel} ${card.name}, sweeping enemy creatures for ${eff.amount}.`;
+      state.lastLog = `${actorLabel} ${card.name}, sweeping enemy units for ${eff.amount}.`;
       cleanupDeadCreatures(state, events);
     }
     if (kindleBonusText) {
@@ -431,16 +583,9 @@ export function playCard(state, side, cardUid, target = null) {
     }
   }
 
-  if (side === 'player' && state.coachStep === 0) {
-    state.coachStep = 1;
-  }
-
   return { ok: true, events };
 }
 
-/**
- * Attack with a creature on `side`'s board into a target descriptor.
- */
 export function attackTarget(state, side, attackerUid, target) {
   if (state.winner || state.activeSide !== side) {
     return { ok: false, events: [], error: 'Not active side' };
@@ -482,13 +627,9 @@ export function attackTarget(state, side, attackerUid, target) {
     }
   }
 
-  if (side === 'player') state.coachStep = 2;
   return { ok: true, events };
 }
 
-/**
- * Begin the next side's turn: refill embers (+1 up to MAX_EMBERS), reset Kindle Chain, draw 1, wake creatures.
- */
 export function startTurn(state, nextSide) {
   if (state.winner) return [];
   const events = [];
@@ -502,6 +643,14 @@ export function startTurn(state, nextSide) {
     s.maxEmbers = Math.min(MAX_EMBERS, s.maxEmbers + 1);
   }
   s.embers = s.maxEmbers;
+
+  // Deliver deferred Hearth Fury embers on start of comeback turn
+  if (s.pendingFury) {
+    s.pendingFury = false;
+    s.embers = Math.min(MAX_EMBERS + 3, s.embers + 2);
+    events.push({ type: 'hearth-fury-embers', side: nextSide, amount: 2 });
+  }
+
   state.sides.player.kindleChain = 0;
   state.sides.ai.kindleChain = 0;
 
@@ -518,8 +667,7 @@ export function startTurn(state, nextSide) {
   events.push({ type: 'turn-start', side: nextSide, turn: state.turn, embers: s.embers });
 
   if (nextSide === 'player') {
-    state.lastLog = `Turn ${state.turn} — ${s.embers} Embers ready.`;
-    if (state.coachStep < 2) state.coachStep = 2;
+    state.lastLog = `Turn ${state.turn} · ${s.embers} Embers ready.`;
   } else {
     state.lastLog = `Vesper's turn (${s.embers} Embers).`;
   }
@@ -528,10 +676,10 @@ export function startTurn(state, nextSide) {
 }
 
 /**
- * Choose ONE tactical action for `side` (used both by Vesper AI and symmetric simulations).
- * `skill`: 0.0 (casual) to 1.0 (sharp). Default for Vesper is 0.86 so matches feel sharp, dramatic, and fair.
+ * Chain-aware tactical AI used for Vesper (default skill 0.80) and symmetric balance simulations.
+ * Actively prioritizes seeding suits and extending Kindle Chains x1 -> x2 -> x3.
  */
-export function chooseTacticalAction(state, side = 'ai', skill = 0.86) {
+export function chooseTacticalAction(state, side = 'ai', skill = 0.80) {
   if (state.winner || state.activeSide !== side) return { kind: 'end' };
 
   const opp = opponentOf(side);
@@ -541,7 +689,7 @@ export function chooseTacticalAction(state, side = 'ai', skill = 0.86) {
   const readyAttackers = me.board.filter((c) => canCreatureAttack(state, side, c));
   const foeWards = foe.board.filter((c) => c.traits.includes('ward'));
 
-  // 1. Check for immediate lethal on board
+  // 1. Immediate board lethal
   if (readyAttackers.length > 0 && foeWards.length === 0) {
     const totalPower = readyAttackers.reduce((sum, c) => sum + c.atk, 0);
     if (totalPower >= foe.life) {
@@ -553,45 +701,66 @@ export function chooseTacticalAction(state, side = 'ai', skill = 0.86) {
     }
   }
 
-  // 2. Check for spell lethal to face
+  // 2. Immediate spell lethal to face
   const playable = me.hand.filter((c) => canPlayCard(state, side, c));
   const lethalSpell = playable.find(
-    (c) => c.type === 'spell' && c.effect?.kind === 'damage-any' && c.effect.amount >= foe.life
+    (c) =>
+      c.type === 'spell' &&
+      ((c.effect?.kind === 'damage-any' && c.effect.amount >= foe.life) ||
+        (c.effect?.kind === 'buff-and-ping' && c.effect.ping >= foe.life))
   );
   if (lethalSpell) {
-    return { kind: 'play', cardUid: lethalSpell.uid, target: { kind: 'face', side: opp } };
+    const target =
+      lethalSpell.effect.kind === 'buff-and-ping'
+        ? { kind: 'creature', side, uid: me.board[0].uid }
+        : { kind: 'face', side: opp };
+    return { kind: 'play', cardUid: lethalSpell.uid, target };
   }
 
-  // 3. Play cards (favoring Kindle Chains, strong board tempo, and high-value spells)
+  // 3. Play cards (strongly seeking Kindle Chains x1 -> x2 -> x3!)
   if (playable.length > 0) {
-    const noiseAmp = Math.max(0.25, (1 - skill) * 4.5);
+    const noiseAmp = Math.max(0.2, (1 - skill) * 4.2);
     const scored = playable.map((card) => {
-      let score = card.cost * 1.9;
+      let score = card.cost * 1.65;
       const chainTier = getKindleChainPreview(state, side, card);
       if (chainTier > 0) {
-        score += 2.6 + chainTier * 1.25;
+        // Huge incentive for visible chains, especially chaining cheap cards into x2/x3
+        score += 3.6 + chainTier * 1.9;
+        if (card.cost <= 1) score += 1.4;
       }
+
       if (card.type === 'creature') {
-        score += card.atk * 1.25 + card.hp * 0.75;
+        score += card.atk * 1.2 + card.hp * 0.75;
         if (card.traits.includes('swift')) score += 1.4;
-        if (card.traits.includes('ward') && me.life <= 12) score += 2.1;
-        if (card.onPlay?.kind === 'draw') score += 1.8;
-        if (card.onPlay?.kind === 'heal-self' && me.life <= 15) score += 1.5;
-        // Prefer deploying a creature first if another card in hand shares its suit for a same-turn Kindle!
-        if (chainTier === 0 && me.hand.some((other) => other.uid !== card.uid && other.suit === card.suit && other.cost <= me.embers - card.cost + 1)) {
-          score += 2.4;
+        if (card.traits.includes('ward') && me.life <= 13) score += 2.2;
+        if (card.onPlay?.kind === 'draw') score += 2.0;
+        if (card.onPlay?.kind === 'ping-rival') score += 1.3;
+        if (card.onPlay?.kind === 'armor-ally' && me.board.length > 0) score += 1.5;
+        if (card.onPlay?.kind === 'heal-self' && me.life <= 15) score += 1.6;
+
+        // Seed a suit first if we hold another card of that suit (or wild) we can chain right after
+        if (chainTier === 0) {
+          const followUps = me.hand.filter(
+            (other) =>
+              other.uid !== card.uid &&
+              suitsMatch(card.suit, other.suit) &&
+              other.cost <= me.embers - card.cost + 1
+          ).length;
+          if (followUps > 0) score += 3.2 + followUps * 1.1;
         }
       } else if (card.effect.kind === 'heal-self') {
-        score += me.life <= 13 ? 5.6 : 1.8;
+        score += me.life <= 13 ? 5.6 : 1.7;
+      } else if (card.effect.kind === 'draw-and-spark') {
+        score += 2.8 + (chainTier > 0 ? 1.8 : 0);
       } else if (card.effect.kind === 'damage-all-creatures') {
         const kills = foe.board.filter((u) => u.hp <= card.effect.amount).length;
-        score += foe.board.length * 2.4 + kills * 2.8;
+        score += foe.board.length * 2.4 + kills * 2.9;
       } else if (card.effect.kind === 'damage-any') {
         const killable = foe.board.filter((u) => u.hp <= card.effect.amount);
-        score += killable.length > 0 ? 5.2 : 3.2;
+        score += killable.length > 0 ? 5.1 : 3.0;
         if (card.effect.armorAlly && me.board.length > 0) score += 1.2;
-      } else if (card.effect.kind === 'buff-ally') {
-        score += me.board.length > 0 ? 4.6 : -10;
+      } else if (card.effect.kind === 'buff-ally' || card.effect.kind === 'buff-and-ping') {
+        score += me.board.length > 0 ? 4.5 : -10;
       }
 
       score += state.rng() * noiseAmp;
@@ -616,8 +785,7 @@ export function chooseTacticalAction(state, side = 'ai', skill = 0.86) {
           } else {
             target = { kind: 'face', side: opp };
           }
-        } else if (pick.effect.kind === 'buff-ally') {
-          // Prefer buffing a ready attacker or Ward defender
+        } else if (pick.effect.kind === 'buff-ally' || pick.effect.kind === 'buff-and-ping') {
           const sortedAllies = me.board.slice().sort((a, b) => {
             const scoreA = (a.canAttack ? 4 : 0) + (a.traits.includes('ward') ? 2 : 0) + a.hp;
             const scoreB = (b.canAttack ? 4 : 0) + (b.traits.includes('ward') ? 2 : 0) + b.hp;
@@ -637,7 +805,6 @@ export function chooseTacticalAction(state, side = 'ai', skill = 0.86) {
     const creatureTargets = legal.filter((t) => t.kind === 'creature');
 
     if (foeWards.length > 0) {
-      // Pick the Ward creature we can kill cleanly, or highest-attack Ward
       const bestWard = creatureTargets
         .map((t) => ({ t, u: foe.board.find((c) => c.uid === t.uid) }))
         .sort((a, b) => {
@@ -648,7 +815,6 @@ export function chooseTacticalAction(state, side = 'ai', skill = 0.86) {
       return { kind: 'attack', attackerUid: attacker.uid, target: bestWard.t };
     }
 
-    // Favorable trade: kills defender and attacker survives
     const favorable = creatureTargets
       .map((t) => ({ t, u: foe.board.find((c) => c.uid === t.uid) }))
       .filter(({ u }) => u && attacker.atk >= u.hp && u.atk < attacker.hp)
@@ -658,7 +824,6 @@ export function chooseTacticalAction(state, side = 'ai', skill = 0.86) {
       return { kind: 'attack', attackerUid: attacker.uid, target: favorable.t };
     }
 
-    // Trade into a major threat if opponent threatens lethal or high attack
     const threat = creatureTargets
       .map((t) => ({ t, u: foe.board.find((c) => c.uid === t.uid) }))
       .filter(({ u }) => u && u.atk >= 4 && attacker.atk >= u.hp && (me.life <= 12 || u.atk > attacker.atk))
@@ -679,5 +844,5 @@ export function chooseTacticalAction(state, side = 'ai', skill = 0.86) {
 }
 
 export function chooseNextAiAction(state) {
-  return chooseTacticalAction(state, 'ai', 0.86);
+  return chooseTacticalAction(state, 'ai', 0.80);
 }
