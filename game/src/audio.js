@@ -1,136 +1,128 @@
 /**
- * Ember Duel v3 — Pure WebAudio tabletop sound synthesizer (100% offline).
- * Synthesizes tactile card snaps, ascending Kindle Chain chimes, Hearth Fury surge, and combat impacts.
+ * Ember Duel — Offline WebAudio synthesizer for tabletop feedback.
  */
 
-export class SoundEngine {
-  constructor() {
-    this.ctx = null;
-    this.muted = false;
+export class HearthSynth {
+  #ctx = null;
+  #muted = false;
+
+  get isMuted() {
+    return this.#muted;
   }
 
-  ensureContext() {
-    if (this.muted) return null;
-    if (!this.ctx && typeof window !== 'undefined') {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-      }
+  flipMute() {
+    this.#muted = !this.#muted;
+    return this.#muted;
+  }
+
+  #readyContext() {
+    if (this.#muted || typeof window === 'undefined') return null;
+    if (!this.#ctx) {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (Ctor) this.#ctx = new Ctor();
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    if (this.#ctx && this.#ctx.state === 'suspended') {
+      this.#ctx.resume().catch(() => {});
     }
-    return this.ctx;
+    return this.#ctx;
   }
 
-  toggleMute() {
-    this.muted = !this.muted;
-    return this.muted;
-  }
-
-  tone({ freq = 440, endFreq = null, type = 'triangle', duration = 0.12, gain = 0.12, delay = 0 }) {
-    const ctx = this.ensureContext();
+  #voice(hz, { glideTo = null, wave = 'triangle', len = 0.12, vol = 0.11, offset = 0 } = {}) {
+    const ctx = this.#readyContext();
     if (!ctx) return;
-    const now = ctx.currentTime + delay;
+    const t0 = ctx.currentTime + offset;
     const osc = ctx.createOscillator();
-    const amp = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    if (endFreq !== null) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+    const env = ctx.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(hz, t0);
+    if (glideTo !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(24, glideTo), t0 + len);
     }
-    amp.gain.setValueAtTime(0.0001, now);
-    amp.gain.linearRampToValueAtTime(gain, now + 0.012);
-    amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(amp);
-    amp.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + duration + 0.02);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(vol, t0 + 0.012);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    osc.connect(env);
+    env.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + len + 0.02);
   }
 
-  playCard() {
-    this.tone({ freq: 250, endFreq: 420, type: 'triangle', duration: 0.095, gain: 0.11 });
-    this.tone({ freq: 140, endFreq: 86, type: 'sine', duration: 0.1, gain: 0.14, delay: 0.024 });
+  #arpeggio(notes, stepSec, opts = {}) {
+    notes.forEach((hz, idx) => {
+      this.#voice(hz, {
+        ...opts,
+        offset: idx * stepSec,
+        len: (opts.len || 0.18) + idx * 0.025,
+      });
+    });
   }
 
-  spellCast() {
-    this.tone({ freq: 350, endFreq: 740, type: 'sine', duration: 0.17, gain: 0.1 });
-    this.tone({ freq: 525, endFreq: 1020, type: 'triangle', duration: 0.16, gain: 0.08, delay: 0.04 });
+  cardSnap() {
+    this.#voice(255, { glideTo: 425, len: 0.09, vol: 0.1 });
+    this.#voice(138, { glideTo: 84, wave: 'sine', len: 0.1, vol: 0.13, offset: 0.022 });
   }
 
-  select() {
-    this.tone({ freq: 530, endFreq: 640, type: 'sine', duration: 0.05, gain: 0.065 });
+  castWhoosh() {
+    this.#voice(355, { glideTo: 745, wave: 'sine', len: 0.16, vol: 0.095 });
+    this.#voice(530, { glideTo: 1010, len: 0.15, vol: 0.075, offset: 0.04 });
   }
 
-  kindle(chain = 1) {
-    const chords = {
+  tapClick() {
+    this.#voice(535, { glideTo: 645, wave: 'sine', len: 0.05, vol: 0.065 });
+  }
+
+  chainChime(level = 1) {
+    const scales = {
       1: [523.25, 659.25, 783.99],
       2: [587.33, 739.99, 880.0, 1174.66],
       3: [659.25, 830.61, 987.77, 1318.51, 1567.98],
     };
-    const notes = chords[chain] || chords[1];
-    notes.forEach((f, idx) => {
-      this.tone({
-        freq: f,
-        type: idx === notes.length - 1 ? 'sine' : 'triangle',
-        duration: 0.17 + idx * 0.03,
-        gain: 0.095 + Math.min(0.045, chain * 0.014),
-        delay: idx * 0.05,
+    this.#arpeggio(scales[level] || scales[1], 0.05, {
+      len: 0.17,
+      vol: 0.095 + Math.min(0.045, level * 0.014),
+    });
+  }
+
+  furyFanfare() {
+    [220.0, 329.63, 440.0, 659.25].forEach((hz, idx) => {
+      this.#voice(hz, {
+        glideTo: hz * 1.06,
+        wave: idx === 0 ? 'sawtooth' : 'triangle',
+        len: 0.25,
+        vol: idx === 0 ? 0.085 : 0.11,
+        offset: idx * 0.06,
       });
     });
   }
 
-  hearthFury() {
-    const notes = [220.0, 329.63, 440.0, 659.25];
-    notes.forEach((f, idx) => {
-      this.tone({
-        freq: f,
-        endFreq: f * 1.06,
-        type: idx === 0 ? 'sawtooth' : 'triangle',
-        duration: 0.26,
-        gain: idx === 0 ? 0.09 : 0.11,
-        delay: idx * 0.06,
-      });
-    });
+  clashSwing() {
+    this.#voice(275, { glideTo: 105, wave: 'sawtooth', len: 0.125, vol: 0.085 });
   }
 
-  attack() {
-    this.tone({ freq: 275, endFreq: 105, type: 'sawtooth', duration: 0.125, gain: 0.085 });
-  }
-
-  hit(heavy = false) {
-    this.tone({
-      freq: heavy ? 155 : 215,
-      endFreq: heavy ? 42 : 78,
-      type: 'triangle',
-      duration: heavy ? 0.24 : 0.14,
-      gain: heavy ? 0.2 : 0.13,
+  impactThud(big = false) {
+    this.#voice(big ? 155 : 215, {
+      glideTo: big ? 42 : 78,
+      len: big ? 0.24 : 0.14,
+      vol: big ? 0.19 : 0.125,
     });
-    if (heavy) {
-      this.tone({ freq: 90, endFreq: 35, type: 'sine', duration: 0.26, gain: 0.18, delay: 0.02 });
+    if (big) {
+      this.#voice(90, { glideTo: 35, wave: 'sine', len: 0.25, vol: 0.17, offset: 0.02 });
     }
   }
 
-  heal() {
-    this.tone({ freq: 392, type: 'sine', duration: 0.15, gain: 0.09 });
-    this.tone({ freq: 493.88, type: 'sine', duration: 0.19, gain: 0.09, delay: 0.07 });
+  mendChord() {
+    this.#arpeggio([392.0, 493.88], 0.07, { wave: 'sine', len: 0.15, vol: 0.09 });
   }
 
-  endTurn() {
-    this.tone({ freq: 330, endFreq: 260, type: 'triangle', duration: 0.13, gain: 0.09 });
+  turnBell() {
+    this.#voice(330, { glideTo: 260, len: 0.13, vol: 0.09 });
   }
 
-  win() {
-    const notes = [392.0, 493.88, 587.33, 783.99, 987.77];
-    notes.forEach((f, i) => {
-      this.tone({ freq: f, type: 'triangle', duration: 0.25, gain: 0.11, delay: i * 0.085 });
-    });
+  victoryTheme() {
+    this.#arpeggio([392.0, 493.88, 587.33, 783.99, 987.77], 0.085, { len: 0.23, vol: 0.11 });
   }
 
-  lose() {
-    const notes = [349.23, 311.13, 261.63, 220.0];
-    notes.forEach((f, i) => {
-      this.tone({ freq: f, type: 'triangle', duration: 0.26, gain: 0.1, delay: i * 0.11 });
-    });
+  defeatTheme() {
+    this.#arpeggio([349.23, 311.13, 261.63, 220.0], 0.11, { len: 0.24, vol: 0.1 });
   }
 }
